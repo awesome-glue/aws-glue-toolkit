@@ -306,11 +306,30 @@ def _mount_point_for(
 
 @dataclass(frozen=True, slots=True)
 class GlueImagePinPolicy:
-    """Pip constraints and gluewheels omit rules for a job resolve."""
+    """Pip constraints and gluewheels omit rules for a job resolve.
+
+    ``omit_pins`` keys are PEP 503-canonicalized package names.
+    """
 
     runtime: GlueRuntimeMetadata
     constraint_pins: Mapping[str, str]
     omit_pins: Mapping[str, str]
+
+
+def _canonical_omit_pins(image_pins: Mapping[str, str]) -> dict[str, str]:
+    """Return PEP 503-canonicalized ``name -> version`` omit pins."""
+    omit_pins: dict[str, str] = {}
+    for name, version in image_pins.items():
+        canonical = str(canonicalize_name(name))
+        existing = omit_pins.get(canonical)
+        if existing is not None and existing != version:
+            msg = (
+                f"conflicting pins for {canonical!r}: "
+                f"{existing!r} vs {version!r}"
+            )
+            raise ValueError(msg)
+        omit_pins[canonical] = version
+    return omit_pins
 
 
 def _direct_dependency_names(specs: Sequence[str]) -> frozenset[str]:
@@ -363,7 +382,7 @@ def glue_image_pin_policy(
     return GlueImagePinPolicy(
         runtime=runtime,
         constraint_pins=constraint_pins,
-        omit_pins=image_pins,
+        omit_pins=_canonical_omit_pins(image_pins),
     )
 
 
