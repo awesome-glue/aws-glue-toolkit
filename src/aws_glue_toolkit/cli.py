@@ -5,13 +5,6 @@ Commands:
 - ``build`` — ``--mode host`` (default) or ``container``
 - ``run`` / ``test`` — ``--platform native`` (default) or ``worker``
 
-``build --mode`` chooses where pip runs: ``host`` (default) local pip for
-worker-oriented resolve and packaging on the host; ``container`` worker-arch
-Glue build container (may need QEMU on ARM).
-``run|test --platform`` chooses which Glue image arch to run: ``native``
-(default) matches your machine; ``worker`` matches Glue job workers
-(may need QEMU on ARM).
-
 Example::
 
     gtk build ./my-glue-job
@@ -25,6 +18,7 @@ Example::
 
 from __future__ import annotations
 
+import sys
 from enum import IntEnum
 from pathlib import Path
 from tomllib import TOMLDecodeError
@@ -35,22 +29,20 @@ from pydantic import ValidationError
 from pydantic.types import (
     DirectoryPath,  # noqa: TC002  # CLI coercion needs runtime type
 )
-from rich.panel import Panel
 
-from aws_glue_toolkit.container import DockerError
-from aws_glue_toolkit.job import load_pyproject
-from aws_glue_toolkit.requirements import PipError, RequirementPreparationError
-from aws_glue_toolkit.runtime import UnsupportedGlueVersionError
-from aws_glue_toolkit.workflows import (
-    build as workflow_build,
-    run as workflow_run,
-    test as workflow_test,
+from aws_glue_toolkit.build import build as build_job
+from aws_glue_toolkit.config import UnsupportedGlueVersionError, load_pyproject
+from aws_glue_toolkit.deps import PipError, RequirementPreparationError
+from aws_glue_toolkit.docker import (
+    DockerError,
+    run as docker_run,
+    run_tests as docker_run_tests,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
-    from aws_glue_toolkit.job import GlueJobProject
+    from aws_glue_toolkit.config import GlueJobProject
 
 __all__ = ["app"]
 
@@ -67,18 +59,14 @@ app = App(
     result_action="print_non_int_sys_exit",
 )
 
-# --- Exit codes ---
+# --- Exit codes & error dispatch tables ---
 
 
 class GtkExitCode(IntEnum):
     """Process exit codes returned by ``gtk`` subcommands on failure.
 
-    Values follow BSD ``sysexits.h`` (64-78): ``0`` is success (returned
-    implicitly via a success :class:`~rich.panel.Panel`), ``1`` is reserved for
-    unhandled failures. Each member pairs with :exc:`GtkCommandError`.
-
-    ``SOFTWARE`` (70) is for non-pip packaging failures on ``build`` only (for
-    example zip I/O). Pip failures use ``DATAERR`` (65) on all commands.
+    Values follow BSD ``sysexits.h`` (64-78): ``0`` is success, ``1`` is
+    reserved for unhandled failures.
     """
 
     DATAERR = 65  # pip or dependency failure (build, run, test)
@@ -88,154 +76,103 @@ class GtkExitCode(IntEnum):
     CONFIG = 78  # invalid or unsupported job config
 
 
-# --- Exception handling ---
+_ErrorRule = tuple[tuple[type[BaseException], ...], GtkExitCode]
 
-
-class GtkCommandError(Exception):
-    """CLI command failure with exit code and user-facing title/message.
-
-    Attributes:
-        exit_code: :class:`GtkExitCode` for the failure.
-        title: Short panel header (rendered bold red).
-        message: Panel body text (usually the underlying exception message).
-
-    """
-
-    def __init__(
-        self,
-        exit_code: GtkExitCode,
-        title: str,
-        message: str,
-    ) -> None:
-        """Store exit code, title, and message for the command shell."""
-        super().__init__(message)
-        self.exit_code = exit_code
-        self.title = title
-        self.message = message
-
-
-def _print_command_error(err: GtkCommandError) -> None:
-    """Render a :exc:`GtkCommandError` as a red Rich panel."""
-    app.error_console.print(
-        Panel(
-            err.message,
-            title=f"[bold red]{err.title}[/]",
-            border_style="red",
+_LOAD_ERROR_RULES: tuple[_ErrorRule, ...] = (
+    ((FileNotFoundError, OSError), GtkExitCode.NOINPUT),
+    (
+        (
+            TOMLDecodeError,
+            ValidationError,
+            ValueError,
+            UnsupportedGlueVersionError,
         ),
-    )
+        GtkExitCode.CONFIG,
+    ),
+)
+
+# RequirementPreparationError subclasses ValueError, so it must precede it.
+_RUN_ERROR_RULES: tuple[_ErrorRule, ...] = (
+    ((DockerError,), GtkExitCode.UNAVAILABLE),
+    ((RequirementPreparationError, ValueError), GtkExitCode.CONFIG),
+    ((PipError,), GtkExitCode.DATAERR),
+)
+
+_BUILD_ERROR_RULES: tuple[_ErrorRule, ...] = (
+    ((DockerError,), GtkExitCode.UNAVAILABLE),
+    ((RequirementPreparationError,), GtkExitCode.CONFIG),
+    ((PipError,), GtkExitCode.DATAERR),
+    ((OSError,), GtkExitCode.SOFTWARE),
+)
 
 
-def _load_job_project(job_dir: Path) -> GlueJobProject:
-    """Load ``job_dir/pyproject.toml`` or raise :exc:`GtkCommandError`.
-
-    Raises:
-        GtkCommandError: :attr:`~GtkExitCode.NOINPUT` when the file cannot
-            be read; :attr:`~GtkExitCode.CONFIG` for TOML, schema, or
-            unsupported Glue version errors.
-
-    """
-    try:
-        return load_pyproject(job_dir)
-    except (FileNotFoundError, OSError) as err:
-        # Missing or unreadable pyproject.toml.
-        raise GtkCommandError(
-            GtkExitCode.NOINPUT,
-            "Cannot read pyproject.toml",
-            str(err),
-        ) from None
-    except (
-        TOMLDecodeError,
-        ValidationError,
-        ValueError,
-        UnsupportedGlueVersionError,
-    ) as err:
-        # Invalid TOML, schema, layout, or unsupported Glue version.
-        raise GtkCommandError(
-            GtkExitCode.CONFIG,
-            "Invalid pyproject.toml",
-            str(err),
-        ) from None
-
-
-def _docker_unavailable(
-    err: DockerError,
+def _format_error_message(
+    err: BaseException,
     *,
-    worker_platform: str | None = None,
-) -> GtkCommandError:
-    """Map :exc:`DockerError` to a CLI failure panel."""
+    worker_platform: str | None,
+) -> str:
+    """Format a plain-text error message, adding QEMU hint when relevant."""
     message = str(err)
-    if worker_platform is not None:
-        message = (
+    if isinstance(err, DockerError) and worker_platform is not None:
+        return (
             f"{message}\n"
             f"Could not run worker-arch Docker ({worker_platform}). "
             "On ARM hosts this usually needs QEMU (or an amd64 machine)."
         )
-    return GtkCommandError(
-        GtkExitCode.UNAVAILABLE,
-        "Docker unavailable",
-        message,
-    )
+    return message
 
 
-def _invalid_dependency(err: RequirementPreparationError) -> GtkCommandError:
-    """Map :exc:`RequirementPreparationError` to a CLI failure panel."""
-    return GtkCommandError(
-        GtkExitCode.CONFIG,
-        "Invalid dependency",
-        str(err),
-    )
-
-
-def _handle_dependency_errors(
-    fn: Callable[[], T],
+def _map_error(
+    err: BaseException,
+    rules: Sequence[_ErrorRule],
     *,
     worker_platform: str | None = None,
-) -> T:
-    """Run ``fn``; map Docker and dep prep errors to GtkCommandError."""
+) -> tuple[int, str] | None:
+    """Map ``err`` to ``(exit_code, message)`` using ordered ``rules``."""
+    for exc_types, code in rules:
+        if isinstance(err, exc_types):
+            return int(code), _format_error_message(
+                err,
+                worker_platform=worker_platform,
+            )
+    return None
+
+
+def _run_mapped(
+    action: Callable[[], T],
+    rules: Sequence[_ErrorRule],
+    *,
+    worker_platform: str | None = None,
+) -> T | int:
+    """Run ``action``, writing error and returning exit code on match."""
     try:
-        return fn()
-    except DockerError as err:
-        raise _docker_unavailable(
-            err,
-            worker_platform=worker_platform,
-        ) from None
-    except RequirementPreparationError as err:
-        raise _invalid_dependency(err) from None
+        return action()
+    except Exception as err:
+        mapped = _map_error(err, rules, worker_platform=worker_platform)
+        if mapped is None:
+            raise
+        code, message = mapped
+        _ = sys.stderr.write(f"{message}\n")
+        return code
 
 
-def _run_or_test(  # noqa: PLR0915  # pylint: disable=too-many-statements
+def _run_or_test(
     job_dir: Path,
     platform: Literal["native", "worker"],
     invoke: Callable[[GlueJobProject], int],
 ) -> int:
-    """Load job, invoke run/test, map errors to panels / exit codes."""
-    try:
-        job = _load_job_project(job_dir)
-        worker_platform = (
-            job.runtime.worker_docker_platform
-            if platform == "worker"
-            else None
-        )
-        try:
-            return _handle_dependency_errors(
-                lambda: invoke(job),
-                worker_platform=worker_platform,
-            )
-        except ValueError as err:
-            raise GtkCommandError(
-                GtkExitCode.CONFIG,
-                "Tests directory not found",
-                str(err),
-            ) from None
-        except PipError as err:
-            raise GtkCommandError(
-                GtkExitCode.DATAERR,
-                "Dependency install failed",
-                str(err),
-            ) from None
-    except GtkCommandError as err:
-        _print_command_error(err)
-        return int(err.exit_code)
+    """Load job and invoke ``run`` or ``run_tests`` with error mapping."""
+    loaded = _run_mapped(lambda: load_pyproject(job_dir), _LOAD_ERROR_RULES)
+    if isinstance(loaded, int):
+        return loaded
+    worker_platform = (
+        loaded.runtime.worker_docker_platform if platform == "worker" else None
+    )
+    return _run_mapped(
+        lambda: invoke(loaded),
+        _RUN_ERROR_RULES,
+        worker_platform=worker_platform,
+    )
 
 
 # --- Commands ---
@@ -244,7 +181,7 @@ _DEFAULT_JOB_DIR: DirectoryPath = Path()
 
 
 @app.command
-def build(  # noqa: PLR0915  # pylint: disable=too-many-statements
+def build(
     job_dir: DirectoryPath = _DEFAULT_JOB_DIR,
     /,
     mode: Annotated[
@@ -257,47 +194,32 @@ def build(  # noqa: PLR0915  # pylint: disable=too-many-statements
             ),
         ),
     ] = "host",
-) -> Panel | int:
+) -> int:
     """Build gluewheels and dependencies zips under the job directory.
 
     Writes ``{name}-{version}.dependencies.zip`` and
-    ``{name}-{version}.gluewheels.zip``. Default ``--mode host``: host
-    ``pip wheel --no-deps`` for path/VCS; ``pip download --platform`` or
-    sdist→wheel for other packages (portable tags only). ``--mode
-    container``: ``pip wheel`` in the Glue image (worker-arch). Omits from
-    gluewheels any package whose resolved version matches an image pin.
-
+    ``{name}-{version}.gluewheels.zip``. Default ``--mode host`` resolves and
+    bundles portable wheels on the host; ``--mode container`` builds wheels in
+    the worker-arch Glue image. Omits any package whose resolved version
+    matches a Glue image pin.
     """
-    try:
-        job = _load_job_project(job_dir)
-        worker_platform = (
-            job.runtime.worker_docker_platform if mode == "container" else None
-        )
-        try:
-            project_dir = _handle_dependency_errors(
-                lambda: workflow_build(job, mode=mode),
-                worker_platform=worker_platform,
-            )
-        except PipError as err:
-            raise GtkCommandError(
-                GtkExitCode.DATAERR,
-                "Dependency install failed",
-                str(err),
-            ) from None
-        except OSError as err:
-            raise GtkCommandError(
-                GtkExitCode.SOFTWARE,
-                "Build failed",
-                str(err),
-            ) from None
-        return Panel(
-            f"Wrote zip files to {project_dir}.",
-            title="[bold green]Build complete[/]",
-            border_style="green",
-        )
-    except GtkCommandError as err:
-        _print_command_error(err)
-        return int(err.exit_code)
+    loaded = _run_mapped(lambda: load_pyproject(job_dir), _LOAD_ERROR_RULES)
+    if isinstance(loaded, int):
+        return loaded
+    worker_platform = (
+        loaded.runtime.worker_docker_platform if mode == "container" else None
+    )
+
+    def _run_build() -> int:
+        project_dir = build_job(loaded, mode=mode)
+        _ = sys.stdout.write(f"Wrote zip files to {project_dir}.\n")
+        return 0
+
+    return _run_mapped(
+        _run_build,
+        _BUILD_ERROR_RULES,
+        worker_platform=worker_platform,
+    )
 
 
 @app.command
@@ -321,14 +243,12 @@ def run(
     Installs job dependencies into the ephemeral container when present.
     Passes ``--JOB_NAME`` from ``project.name`` unless overridden.
     Forwards additional tokens after ``job_dir`` to the job for
-    ``getResolvedOptions``. Returns when the job finishes; container stdout
-    and stderr pass through unchanged.
-
+    ``getResolvedOptions``. Container stdout and stderr pass through unchanged.
     """
     return _run_or_test(
         job_dir,
         platform,
-        lambda job: workflow_run(job, *job_args, platform=platform),
+        lambda job: docker_run(job, *job_args, platform=platform),
     )
 
 
@@ -355,10 +275,9 @@ def pytest_command(
     ``source`` (and the pip install target when job dependencies are
     present). Forwards additional tokens after ``job_dir`` to ``pytest``.
     Container stdout and stderr pass through unchanged.
-
     """
     return _run_or_test(
         job_dir,
         platform,
-        lambda job: workflow_test(job, *pytest_args, platform=platform),
+        lambda job: docker_run_tests(job, *pytest_args, platform=platform),
     )

@@ -29,22 +29,34 @@ uv run pre-commit install
 
 ## Architecture
 
-Review the layout below before you change code. The package uses a **functional core / imperative shell** split.
+Review the layout below before you change code. The package separates pure domain helpers from thin subprocess and filesystem shells across 6 functional modules:
 
-- **Core** (`mounts.py`, `runtime.py`, `job.py`, `requirements.py`, `wheels.py`, `artifacts.py`) — domain logic: parsing, pins, wheels, and zip layout.
-- **Shell** (`container.py`, `run_wrapper.py`, `workflows.py`, `cli.py`) — subprocess orchestration, use-case wiring, the `gtk run` spark-submit entry, and the `gtk` command-line interface.
-
-Put new business rules and transforms in core modules. Keep subprocess calls, exit-code mapping, and Rich output in the shell layer.
+- `config.py` — load job `pyproject.toml` and bundled per-version Glue runtime
+  metadata (leaf module).
+- `deps.py` — Docker-free PEP 508 parsing, host `file:` resolution, pin policy,
+  and temporary `pip_workspace` staging.
+- `build.py` — pure wheel portability/omit checks plus zip packaging, host pip
+  bundling, and handoff to `docker.build_wheels_in_container` (holds both pure
+  helpers and thin subprocess shells).
+- `docker.py` — container mount constants, container `file:` rewriting,
+  `pip.conf` snapshotting, argv builders, `build_wheels_in_container`, `run`,
+  and `run_tests` (holds both pure helpers and thin subprocess shells).
+- `run_wrapper.py` — standalone `spark-submit` entry script mounted directly
+  into the Glue container for `gtk run`.
+- `cli.py` — Cyclopts CLI, plain-text stdout/stderr output, and data-driven
+  exit-code mapping.
 
 ### Where to add code
 
-1. Fact, rule, or transform → core modules listed above.
-2. Multi-step user workflow → `workflows.py`.
-3. Subprocess or Docker argument lists → `container.py`.
-4. In-container `spark-submit` entry for `gtk run` → `run_wrapper.py`.
-5. Terminal presentation, Cyclopts, or exit codes → `cli.py`.
+1. Job config or bundled Glue runtime metadata → `config.py`.
+2. PEP 508 validation, pin policy, or pip workspace staging → `deps.py`.
+3. Zip artifact format or host wheel bundling → `build.py`.
+4. Container mounts, argv builders, `pip.conf` snapshot, or Docker runs →
+   `docker.py`.
+5. In-container `spark-submit` entry for `gtk run` → `run_wrapper.py`.
+6. CLI flags, plain-text output, or exit-code mapping → `cli.py`.
 
-When a change needs both pip and Docker for a user-facing workflow, wire it in **`workflows`** and pass a **`PipRunner`** into **`requirements`** helpers.
+Keep business rules and data transforms in pure helpers. Keep subprocess calls, temp-directory setup, and exit-code mapping in shell functions.
 
 ## Stable interface
 
