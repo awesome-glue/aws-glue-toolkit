@@ -5,8 +5,8 @@ URL rewriting, ``build_wheels_in_container``, ``run``, and ``run_tests``.
 
 Note:
     ``# nosec B404`` — reviewed ``subprocess.run(..., shell=False)`` import
-    used with list argv in :func:`run_container` and
-    :func:`run_container_capture`.
+    used with list argv in :func:`_run_container` and
+    :func:`_capture_container_output`.
 
 """
 
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from configparser import ConfigParser
 from contextlib import contextmanager
+from dataclasses import dataclass
 from importlib.resources import as_file, files
 from io import StringIO
 from pathlib import Path
@@ -29,12 +30,11 @@ from pip._internal.exceptions import (
     ConfigurationFileCouldNotBeLoaded,
 )
 
-from aws_glue_toolkit.deps import (
-    PreparedRequirements,
+from aws_glue_toolkit.dependencies import (
     glue_image_pin_policy,
     pip_error_from_returncode,
     pip_workspace,
-    resolve_file_dep,
+    resolve_file_dependency,
 )
 
 if TYPE_CHECKING:
@@ -56,12 +56,12 @@ _DOCKER_FAILURE_EXIT_CODES = frozenset({125, 126, 127})
 # --- Container mount constants ---
 
 WORKSPACE_MOUNT = "/home/hadoop/workspace"
-EXT_MOUNT_PREFIX = "/tmp/gtk-ext"  # noqa: S108  # nosec B108
+EXTERNAL_MOUNT_PREFIX = "/tmp/gtk-ext"  # noqa: S108  # nosec B108
 PIP_WORK_MOUNT = "/tmp/gtk-pip-work"  # noqa: S108  # nosec B108
 PIP_CONFIG_MOUNT = "/tmp/gtk-pip.conf"  # noqa: S108  # nosec B108
 GLUEWHEELS_STAGING_MOUNT = "/tmp/gtk-staging"  # noqa: S108  # nosec B108
 PYTHON_TARGET_MOUNT = "/tmp/gtk-python"  # noqa: S108  # nosec B108
-RUN_WRAPPER_MOUNT = "/tmp/gtk-run-wrapper.py"  # noqa: S108  # nosec B108
+SHIM_MOUNT = "/tmp/gtk-shim.py"  # noqa: S108  # nosec B108
 
 # Host-local / path-bound options omitted from the container pip.conf.
 _PIP_CONFIG_SKIP_KEYS = frozenset(
@@ -79,27 +79,34 @@ _PIP_CONFIG_SKIP_KEYS = frozenset(
 )
 
 
-# --- Exceptions ---
+# --- Exceptions & internal data ---
 
 
 class DockerError(Exception):
     """Docker is unavailable or the container failed to launch."""
 
 
+@dataclass(frozen=True, slots=True)
+class _PreparedRequirements:
+    """Dependency specs rewritten for container pip and extra bind mounts."""
+
+    rewritten_specs: tuple[str, ...]
+    extra_mounts: tuple[tuple[Path, str], ...]
+
+
 # --- Pure path & container requirement rewriting ---
 
 
-def project_path(project_dir: Path, path: Path) -> str:
+def _workspace_path(project_dir: Path, path: Path) -> str:
     """Return the container path for ``path`` under ``WORKSPACE_MOUNT``."""
     return f"{WORKSPACE_MOUNT}/{path.relative_to(project_dir).as_posix()}"
 
 
-def _mount_target(path: Path) -> tuple[Path, Path]:
-    """Return ``(mount_root, target_path)`` for a ``file:`` dependency."""
-    resolved = path.resolve()
-    if resolved.is_file():
-        return resolved.parent, resolved
-    return resolved, resolved
+def _mount_root_and_target(resolved_path: Path) -> tuple[Path, Path]:
+    """Return ``(mount_root, target_path)`` for a resolved dependency path."""
+    if resolved_path.is_file():
+        return resolved_path.parent, resolved_path
+    return resolved_path, resolved_path
 
 
 def _container_file_url(
@@ -107,12 +114,12 @@ def _container_file_url(
     project_dir: Path,
     mount_by_host: dict[Path, str],
 ) -> str:
-    """Build a container ``file://`` URL for ``host_path``."""
+    """Build a container ``file://`` URL for a resolved ``host_path``."""
     if host_path.is_relative_to(project_dir):
         relative = host_path.relative_to(project_dir).as_posix()
         return f"file://{WORKSPACE_MOUNT}/{relative}"
 
-    mount_root, target = _mount_target(host_path)
+    mount_root, target = _mount_root_and_target(host_path)
     container_path = mount_by_host[mount_root]
     suffix = target.relative_to(mount_root).as_posix()
     if suffix == ".":
@@ -120,31 +127,32 @@ def _container_file_url(
     return f"file://{container_path}/{suffix}"
 
 
-def _build_ext_mounts(
-    file_deps: Sequence[tuple[str, Path, str]],
+def _build_external_mounts(
+    file_dependencies: Sequence[tuple[str, Path, str]],
     project_dir: Path,
 ) -> dict[Path, str]:
     """Assign deterministic mount indices sorted by host directory path."""
     roots = sorted(
         {
-            _mount_target(host_path)[0]
-            for _, host_path, _ in file_deps
+            _mount_root_and_target(host_path)[0]
+            for _, host_path, _ in file_dependencies
             if not host_path.is_relative_to(project_dir)
         },
         key=str,
     )
     return {
-        root: f"{EXT_MOUNT_PREFIX}/{idx}" for idx, root in enumerate(roots)
+        root: f"{EXTERNAL_MOUNT_PREFIX}/{index}"
+        for index, root in enumerate(roots)
     }
 
 
-def _rewrite_container_spec(
+def _rewrite_container_dependency(
     spec: str,
     item: tuple[str, Path, str] | None,
     project_dir: Path,
     mount_by_host: dict[Path, str],
 ) -> str | None:
-    """Rewrite one dependency spec for container pip, or skip if blank."""
+    """Rewrite one dependency for container pip, or skip if blank."""
     if item is not None:
         stripped, host_path, file_url = item
         url = _container_file_url(host_path, project_dir, mount_by_host)
@@ -152,32 +160,31 @@ def _rewrite_container_spec(
     return spec.strip() or None
 
 
-def prepare_container_requirements(
+def _rewrite_dependencies_for_container(
     specs: Sequence[str],
     project_dir: Path,
-) -> PreparedRequirements:
-    """Validate specs and rewrite ``file:`` URLs for container pip."""
+) -> _PreparedRequirements:
+    """Validate dependencies and rewrite ``file:`` URLs for container pip."""
     resolved_project = project_dir.resolve()
-    parsed = {
-        idx: resolve_file_dep(spec, resolved_project)
-        for idx, spec in enumerate(specs)
-    }
-    file_deps = [item for item in parsed.values() if item is not None]
-    mount_by_host = _build_ext_mounts(file_deps, resolved_project)
+    parsed = [
+        resolve_file_dependency(spec, resolved_project) for spec in specs
+    ]
+    file_dependencies = [item for item in parsed if item is not None]
+    mount_by_host = _build_external_mounts(file_dependencies, resolved_project)
     rewritten = tuple(
-        url
-        for idx, spec in enumerate(specs)
+        rewritten_spec
+        for spec, item in zip(specs, parsed, strict=True)
         if (
-            url := _rewrite_container_spec(
+            rewritten_spec := _rewrite_container_dependency(
                 spec,
-                parsed[idx],
+                item,
                 resolved_project,
                 mount_by_host,
             )
         )
         is not None
     )
-    return PreparedRequirements(
+    return _PreparedRequirements(
         rewritten_specs=rewritten,
         extra_mounts=tuple(mount_by_host.items()),
     )
@@ -186,8 +193,8 @@ def prepare_container_requirements(
 # --- Pure argv builders ---
 
 
-def _pip_install_prefix() -> str:
-    """Shell prefix that installs staged deps into ``PYTHON_TARGET_MOUNT``."""
+def _pip_install_command() -> str:
+    """Shell command that installs staged deps into ``PYTHON_TARGET_MOUNT``."""
     args = [
         "install",
         "--target",
@@ -212,15 +219,14 @@ def _pytest_targets(
     return [tests_dir.relative_to(project_dir).as_posix(), *pytest_args]
 
 
-def build_spark_argv(
+def _build_spark_argv(
     job: GlueJobProject,
     job_args: Sequence[str],
     *,
     install_deps: bool = False,
-    wrapper_path: str = RUN_WRAPPER_MOUNT,
 ) -> list[str]:
     """Build ``spark-submit`` argv (optionally preceded by pip install)."""
-    script_path = project_path(job.project_dir, job.script)
+    script_path = _workspace_path(job.project_dir, job.script)
     has_job_name = any(
         token == "--JOB_NAME"  # noqa: S105  # nosec B105
         or token.startswith("--JOB_NAME=")
@@ -229,47 +235,42 @@ def build_spark_argv(
     args = (
         list(job_args) if has_job_name else ["--JOB_NAME", job.name, *job_args]
     )
-    submit = ["spark-submit", wrapper_path, script_path, *args]
+    submit = ["spark-submit", SHIM_MOUNT, script_path, *args]
     if not install_deps:
         return submit
-    cmd = (
-        f"{_pip_install_prefix()} && "
+    command = (
+        f"{_pip_install_command()} && "
         f"export PYTHONPATH={shlex_quote(PYTHON_TARGET_MOUNT)}:$PYTHONPATH && "
         f"{shlex_join(submit)}"
     )
-    return ["-c", cmd]
+    return ["-c", command]
 
 
-def build_pytest_argv(
+def _build_pytest_argv(
     job: GlueJobProject,
     pytest_args: Sequence[str],
     *,
     install_deps: bool = False,
 ) -> list[str]:
     """Build ``-c`` tokens to run ``pytest`` (failing fast on pip error)."""
-    source_mount = project_path(job.project_dir, job.source_dir)
+    source_mount = _workspace_path(job.project_dir, job.source_dir)
     targets = _pytest_targets(job.project_dir, job.tests_dir, pytest_args)
     if not install_deps:
-        cmd = (
+        command = (
             f"export PYTHONPATH={shlex_quote(source_mount)}:$PYTHONPATH; "
             f"python3 -m pytest {shlex_join(targets)}"
         )
-        return ["-c", cmd]
-    cmd = (
-        f"{_pip_install_prefix()} && "
+        return ["-c", command]
+    command = (
+        f"{_pip_install_command()} && "
         f"export PYTHONPATH={shlex_quote(PYTHON_TARGET_MOUNT)}:"
         f"{shlex_quote(source_mount)}:$PYTHONPATH && "
         f"python3 -m pytest {shlex_join(targets)}"
     )
-    return ["-c", cmd]
+    return ["-c", command]
 
 
-def build_pip_argv(pip_args: Sequence[str]) -> list[str]:
-    """Build ``-c`` tokens to run ``pip`` in the Glue image entrypoint."""
-    return ["-c", f"python3 -m pip {shlex_join(pip_args)}"]
-
-
-def build_run_argv(
+def _build_docker_run_argv(
     job: GlueJobProject,
     container_command: Sequence[str],
     *,
@@ -304,7 +305,7 @@ def build_run_argv(
 # --- Host pip config snapshot ---
 
 
-def _pip_conf_section_and_option(key: str) -> tuple[str, str] | None:
+def _pip_config_section_and_option(key: str) -> tuple[str, str] | None:
     """Map a pip configuration key to ``(section, option)``, or skip."""
     normalized = key.replace(":env:.", "global.", 1)
     section, _, option = normalized.partition(".")
@@ -313,13 +314,13 @@ def _pip_conf_section_and_option(key: str) -> tuple[str, str] | None:
     return section, option
 
 
-def _merged_pip_configuration() -> dict[str, object]:
-    """Load host pip settings merged in pip override order."""
+def _load_host_pip_settings() -> dict[str, object]:
+    """Load flat host pip settings merged in pip override order."""
     configuration = Configuration(isolated=False)
     try:
         configuration.load()
-    except (ConfigurationFileCouldNotBeLoaded, ConfigurationError) as exc:
-        raise DockerError(str(exc)) from exc
+    except (ConfigurationFileCouldNotBeLoaded, ConfigurationError) as err:
+        raise DockerError(str(err)) from err
     return {
         key: value
         for variant in OVERRIDE_ORDER
@@ -328,8 +329,8 @@ def _merged_pip_configuration() -> dict[str, object]:
     }
 
 
-def _write_pip_conf_ini(sections: dict[str, dict[str, str]]) -> str:
-    """Serialize section map to ``pip.conf`` INI text."""
+def _serialize_pip_config(sections: dict[str, dict[str, str]]) -> str:
+    """Serialize nested pip config sections to INI text."""
     if not sections:
         return ""
     parser = ConfigParser(interpolation=None)
@@ -339,31 +340,31 @@ def _write_pip_conf_ini(sections: dict[str, dict[str, str]]) -> str:
     return buffer.getvalue()
 
 
-def _pip_conf_ini_from_merged(merged: dict[str, object]) -> str:
-    """Build ``pip.conf`` INI text from merged pip configuration keys."""
+def _build_pip_config_ini(settings: dict[str, object]) -> str:
+    """Filter flat host pip settings and return ``pip.conf`` INI text."""
     sections: dict[str, dict[str, str]] = {}
-    for key, value in merged.items():
-        parsed = _pip_conf_section_and_option(key)
+    for key, value in settings.items():
+        parsed = _pip_config_section_and_option(key)
         if parsed is None:
             continue
         section, option = parsed
         sections.setdefault(section, {})[option] = str(value)
-    return _write_pip_conf_ini(sections)
+    return _serialize_pip_config(sections)
 
 
 @contextmanager
-def _host_pip_config_bind() -> Generator[
+def _mounted_host_pip_config() -> Generator[
     tuple[tuple[Path, str], tuple[str, ...]],
     None,
     None,
 ]:
-    """Yield a ``pip.conf`` mount pair and ``PIP_CONFIG_FILE`` env token."""
-    ini = _pip_conf_ini_from_merged(_merged_pip_configuration())
+    """Yield a mounted host ``pip.conf`` and ``PIP_CONFIG_FILE`` env token."""
+    ini = _build_pip_config_ini(_load_host_pip_settings())
     with TemporaryDirectory() as tmp:
-        conf_path = Path(tmp) / "pip.conf"
-        _ = conf_path.write_text(ini, encoding="utf-8")
+        config_path = Path(tmp) / "pip.conf"
+        _ = config_path.write_text(ini, encoding="utf-8")
         yield (
-            (conf_path, PIP_CONFIG_MOUNT),
+            (config_path, PIP_CONFIG_MOUNT),
             (f"PIP_CONFIG_FILE={PIP_CONFIG_MOUNT}",),
         )
 
@@ -372,12 +373,13 @@ def _host_pip_config_bind() -> Generator[
 
 
 def _ensure_docker_available() -> None:
+    """Raise :exc:`DockerError` when ``docker`` is not on ``PATH``."""
     if which("docker") is None:
         msg = "docker not found in PATH"
         raise DockerError(msg)
 
 
-def run_container(argv: Sequence[str]) -> int:
+def _run_container(argv: Sequence[str]) -> int:
     """Run ``docker`` and pass stdout/stderr through unchanged."""
     _ensure_docker_available()
     try:
@@ -386,11 +388,11 @@ def run_container(argv: Sequence[str]) -> int:
             check=False,
             shell=False,
         ).returncode  # nosec B603
-    except OSError as exc:
-        raise DockerError(str(exc)) from exc
+    except OSError as err:
+        raise DockerError(str(err)) from err
 
 
-def run_container_capture(argv: Sequence[str]) -> CompletedProcess[str]:
+def _capture_container_output(argv: Sequence[str]) -> CompletedProcess[str]:
     """Run ``docker`` and capture stdout and stderr."""
     _ensure_docker_available()
     try:
@@ -401,8 +403,8 @@ def run_container_capture(argv: Sequence[str]) -> CompletedProcess[str]:
             text=True,
             shell=False,
         )  # nosec B603
-    except OSError as exc:
-        raise DockerError(str(exc)) from exc
+    except OSError as err:
+        raise DockerError(str(err)) from err
 
 
 # --- High-level container entry points ---
@@ -418,7 +420,7 @@ def _staged_container_argv(
 ) -> Generator[list[str], None, None]:
     """Yield ``docker run`` argv with staged pip workspace and config."""
     policy = glue_image_pin_policy(job.runtime, job.dependencies)
-    prepared = prepare_container_requirements(
+    prepared = _rewrite_dependencies_for_container(
         job.dependencies,
         job.project_dir,
     )
@@ -428,9 +430,9 @@ def _staged_container_argv(
             policy.constraint_pins,
             container_writable=True,
         ) as work,
-        _host_pip_config_bind() as (pip_conf_mount, env_forwards),
+        _mounted_host_pip_config() as (pip_config_mount, env_forwards),
     ):
-        yield build_run_argv(
+        yield _build_docker_run_argv(
             job,
             container_command,
             platform=platform,
@@ -438,7 +440,7 @@ def _staged_container_argv(
                 *extra_volumes,
                 (work, PIP_WORK_MOUNT),
                 *prepared.extra_mounts,
-                pip_conf_mount,
+                pip_config_mount,
             ],
             env_forwards=env_forwards,
         )
@@ -465,9 +467,17 @@ def _raise_if_container_failed(result: CompletedProcess[str]) -> None:
 def build_wheels_in_container(job: GlueJobProject, wheels_dir: Path) -> None:
     """Build wheels inside the worker-arch Glue Docker image.
 
-    Uses fixed container mount paths directly. Raises :exc:`DockerError` on
-    Docker CLI/daemon failures (exit ``125``/``126``/``127``) and
-    :exc:`PipError` on other non-zero exits.
+    Args:
+        job: Resolved job configuration from ``load_pyproject``.
+        wheels_dir: Staging ``wheels/`` directory inside a container-writable
+            parent mounted at ``GLUEWHEELS_STAGING_MOUNT``.
+
+    Raises:
+        DockerError: Docker CLI/daemon failure (including exit
+            ``125``/``126``/``127``).
+        PipError: Non-Docker non-zero exit from ``pip wheel``.
+        RequirementPreparationError: A dependency spec could not be prepared.
+
     """
     pip_args = [
         "wheel",
@@ -481,11 +491,11 @@ def build_wheels_in_container(job: GlueJobProject, wheels_dir: Path) -> None:
     ]
     with _staged_container_argv(
         job,
-        build_pip_argv(pip_args),
+        ["-c", f"python3 -m pip {shlex_join(pip_args)}"],
         platform=job.runtime.worker_docker_platform,
         extra_volumes=[(wheels_dir.parent, GLUEWHEELS_STAGING_MOUNT)],
     ) as argv:
-        result = run_container_capture(argv)
+        result = _capture_container_output(argv)
     _raise_if_container_failed(result)
 
 
@@ -498,8 +508,8 @@ def _launch_glue_command(
 ) -> int:
     """Launch one Glue container, staging deps only when present."""
     if not job.dependencies:
-        return run_container(
-            build_run_argv(
+        return _run_container(
+            _build_docker_run_argv(
                 job,
                 container_command,
                 platform=platform,
@@ -512,7 +522,7 @@ def _launch_glue_command(
         platform=platform,
         extra_volumes=extra_volumes,
     ) as argv:
-        return run_container(argv)
+        return _run_container(argv)
 
 
 def run(
@@ -524,18 +534,18 @@ def run(
     docker_platform = (
         None if platform == "native" else job.runtime.worker_docker_platform
     )
-    cmd = build_spark_argv(
+    command = _build_spark_argv(
         job,
         job_args,
         install_deps=bool(job.dependencies),
     )
-    wrapper = files("aws_glue_toolkit").joinpath("run_wrapper.py")
-    with as_file(wrapper) as wrapper_host:
+    shim = files("aws_glue_toolkit").joinpath("shim.py")
+    with as_file(shim) as shim_host:
         return _launch_glue_command(
             job,
-            cmd,
+            command,
             platform=docker_platform,
-            extra_volumes=[(Path(wrapper_host), RUN_WRAPPER_MOUNT)],
+            extra_volumes=[(Path(shim_host), SHIM_MOUNT)],
         )
 
 
@@ -551,9 +561,9 @@ def run_tests(
     docker_platform = (
         None if platform == "native" else job.runtime.worker_docker_platform
     )
-    cmd = build_pytest_argv(
+    command = _build_pytest_argv(
         job,
         pytest_args,
         install_deps=bool(job.dependencies),
     )
-    return _launch_glue_command(job, cmd, platform=docker_platform)
+    return _launch_glue_command(job, command, platform=docker_platform)

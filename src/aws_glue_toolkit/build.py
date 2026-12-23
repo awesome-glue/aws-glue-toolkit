@@ -4,7 +4,6 @@ Handles ``{name}-{version}.dependencies.zip`` and
 ``{name}-{version}.gluewheels.zip``, host cross-platform wheel resolution,
 and container handoff to
 :func:`aws_glue_toolkit.docker.build_wheels_in_container`.
-Imports no Docker mount constants.
 """
 
 from __future__ import annotations
@@ -20,21 +19,21 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from packaging.utils import canonicalize_name, parse_wheel_filename
 
-from aws_glue_toolkit.deps import (
+from aws_glue_toolkit.dependencies import (
     PipError,
     glue_image_pin_policy,
     parse_requirement,
     pip_error_from_returncode,
     pip_workspace,
-    resolve_file_deps,
+    rewrite_dependencies_for_host,
 )
 from aws_glue_toolkit.docker import build_wheels_in_container
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping, Sequence
+    from collections.abc import Collection, Generator, Mapping, Sequence
 
     from aws_glue_toolkit.config import GlueJobProject, GlueRuntimeMetadata
-    from aws_glue_toolkit.deps import GlueImagePinPolicy
+    from aws_glue_toolkit.dependencies import GlueImagePinPolicy
 
 __all__ = ["build"]
 
@@ -42,9 +41,9 @@ __all__ = ["build"]
 # --- Pure helpers ---
 
 
-def _check_wheels_portable(dest: Path, pip_platform: str) -> None:
-    """Raise :exc:`PipError` if any wheel in ``dest`` is not portable."""
-    for wheel_path in sorted(dest.glob("*.whl")):
+def _check_wheels_portable(destination: Path, pip_platform: str) -> None:
+    """Raise :exc:`PipError` if any wheel is not portable for Glue."""
+    for wheel_path in sorted(destination.glob("*.whl")):
         _, _, _, tags = parse_wheel_filename(wheel_path.name)
         platforms = frozenset(tag.platform for tag in tags)
         if "any" in platforms or pip_platform in platforms:
@@ -57,14 +56,14 @@ def _check_wheels_portable(dest: Path, pip_platform: str) -> None:
         raise PipError(msg)
 
 
-def _pins_missing_from_dest(
+def _missing_wheel_pins(
     report: Mapping[str, str],
-    dest: Path,
+    destination: Path,
 ) -> list[str]:
-    """Return report pins that have no matching wheel in ``dest``."""
+    """Return ``name==version`` pins missing from ``destination``."""
     already = frozenset(
         canonicalize_name(parse_wheel_filename(path.name)[0])
-        for path in dest.glob("*.whl")
+        for path in destination.glob("*.whl")
     )
     return [
         f"{name}=={version}"
@@ -74,12 +73,12 @@ def _pins_missing_from_dest(
 
 
 def _omit_pinned_wheels(
-    dest: Path,
+    destination: Path,
     pins: Mapping[str, str],
 ) -> dict[str, str]:
-    """Delete Glue-pinned wheels in ``dest``; return kept name -> version."""
+    """Delete Glue-pinned wheels in ``destination``; return kept pins."""
     kept: dict[str, str] = {}
-    for wheel_path in dest.glob("*.whl"):
+    for wheel_path in destination.glob("*.whl"):
         name, version, _, _ = parse_wheel_filename(wheel_path.name)
         if pins.get(name) == str(version):
             wheel_path.unlink()
@@ -91,28 +90,22 @@ def _omit_pinned_wheels(
 # --- Zip artifacts ---
 
 
-def build_dependencies_zip(
-    source_dir: Path,
-    entry_script: Path,
+def _write_zip(
+    root: Path,
     destination: Path,
+    *,
+    pattern: str = "*",
+    exclude: Collection[Path] = (),
 ) -> None:
-    """Zip every ``.py`` file under ``source_dir`` except ``entry_script``."""
+    """Zip files matching ``pattern`` under ``root`` into ``destination``."""
     with ZipFile(destination, "w", compression=ZIP_DEFLATED) as archive:
-        for path in source_dir.rglob("*.py"):
-            if path == entry_script:
-                continue
-            archive.write(path, arcname=str(path.relative_to(source_dir)))
-
-
-def _write_dir_zip(root: Path, destination: Path) -> None:
-    """Write every file under ``root`` into ``destination`` zip."""
-    with ZipFile(destination, "w", compression=ZIP_DEFLATED) as archive:
-        for path in (p for p in root.rglob("*") if p.is_file()):
-            archive.write(path, arcname=path.relative_to(root))
+        for path in root.rglob(pattern):
+            if path.is_file() and path not in exclude:
+                archive.write(path, arcname=path.relative_to(root))
 
 
 @contextmanager
-def stage_gluewheels_zip(
+def _stage_gluewheels_zip(
     destination: Path,
     *,
     container_writable: bool = False,
@@ -131,10 +124,10 @@ def stage_gluewheels_zip(
             wheels_dir.chmod(0o777)
 
         yield wheels_dir
-        _write_dir_zip(staging_root, destination)
+        _write_zip(staging_root, destination)
 
 
-def write_gluewheels_tree(
+def _write_requirements_txt(
     wheels_dir: Path,
     packages: Mapping[str, str],
 ) -> None:
@@ -158,8 +151,8 @@ def _run_host_pip(args: Sequence[str]) -> None:
             text=True,
             shell=False,
         )  # nosec B603
-    except OSError as exc:
-        raise PipError(str(exc)) from exc
+    except OSError as err:
+        raise PipError(str(err)) from err
 
     if result.returncode != 0:
         raise pip_error_from_returncode(
@@ -169,8 +162,8 @@ def _run_host_pip(args: Sequence[str]) -> None:
         )
 
 
-def _dry_run_install_report(work: Path) -> dict[str, str]:
-    """Run ``pip install --dry-run --report``; return name -> version."""
+def _resolve_package_versions(work: Path) -> dict[str, str]:
+    """Resolve ``requirements.in`` to ``name -> version`` via dry-run pip."""
     report_path = work / "report.json"
     _run_host_pip(
         [
@@ -193,16 +186,17 @@ def _dry_run_install_report(work: Path) -> dict[str, str]:
     }
 
 
-def _wheel_direct_url_deps(
+def _build_direct_url_wheels(
     work: Path,
-    dest: Path,
+    destination: Path,
     specs: Sequence[str],
 ) -> None:
-    """Wheel every path/VCS dependency in ``specs`` into ``dest``."""
+    """Build wheels for path/VCS dependencies in ``specs``."""
     url_specs = tuple(
         spec
         for spec in specs
-        if (req := parse_requirement(spec)) is not None and req.url is not None
+        if (requirement := parse_requirement(spec)) is not None
+        and requirement.url is not None
     )
     if not url_specs:
         return
@@ -217,14 +211,18 @@ def _wheel_direct_url_deps(
             "--constraint",
             str(work / "constraints.txt"),
             "--wheel-dir",
-            str(dest),
+            str(destination),
             "--no-cache-dir",
         ],
     )
 
 
-def _wheel_pin_from_sdist(work: Path, dest: Path, pin_in: Path) -> None:
-    """Download one pin without platform tags and wheel any sdist."""
+def _build_wheel_from_sdist(
+    work: Path,
+    destination: Path,
+    pin_in: Path,
+) -> None:
+    """Download one pin without platform tags and build a wheel from sdist."""
     _run_host_pip(
         [
             "download",
@@ -234,17 +232,17 @@ def _wheel_pin_from_sdist(work: Path, dest: Path, pin_in: Path) -> None:
             "--constraint",
             str(work / "constraints.txt"),
             "--dest",
-            str(dest),
+            str(destination),
             "--no-cache-dir",
         ],
     )
-    for sdist in sorted(dest.glob("*.tar.gz")):
+    for sdist in sorted(destination.glob("*.tar.gz")):
         _run_host_pip(
             [
                 "wheel",
                 "--no-deps",
                 "--wheel-dir",
-                str(dest),
+                str(destination),
                 "--no-cache-dir",
                 str(sdist),
             ],
@@ -252,13 +250,13 @@ def _wheel_pin_from_sdist(work: Path, dest: Path, pin_in: Path) -> None:
         sdist.unlink()
 
 
-def _ensure_pin_wheel(
+def _download_or_build_wheel(
     work: Path,
-    dest: Path,
+    destination: Path,
     pin: str,
     runtime: GlueRuntimeMetadata,
 ) -> None:
-    """Download a binary wheel for ``pin`` or fall back to sdist -> wheel."""
+    """Download a binary wheel for ``pin``, or build it from sdist."""
     pin_in = work / "pin.in"
     _ = pin_in.write_text(pin + "\n", encoding="utf-8")
     try:
@@ -271,7 +269,7 @@ def _ensure_pin_wheel(
                 "--constraint",
                 str(work / "constraints.txt"),
                 "--dest",
-                str(dest),
+                str(destination),
                 "--platform",
                 runtime.pip_platform,
                 "--python-version",
@@ -284,22 +282,22 @@ def _ensure_pin_wheel(
         detail = f"{err.stderr or ''}{err.stdout or ''}{err}".lower()
         if "no matching distribution found" not in detail:
             raise
-        _wheel_pin_from_sdist(work, dest, pin_in)
+        _build_wheel_from_sdist(work, destination, pin_in)
 
 
 def _bundle_host_wheels(
     job: GlueJobProject,
     policy: GlueImagePinPolicy,
-    dest: Path,
+    destination: Path,
 ) -> None:
     """Resolve and bundle portable wheels using host pip."""
-    specs = resolve_file_deps(job.dependencies, job.project_dir)
+    specs = rewrite_dependencies_for_host(job.dependencies, job.project_dir)
     with pip_workspace(specs, policy.constraint_pins) as work:
-        _wheel_direct_url_deps(work, dest, specs)
-        report = _dry_run_install_report(work)
-        for pin in _pins_missing_from_dest(report, dest):
-            _ensure_pin_wheel(work, dest, pin, job.runtime)
-        _check_wheels_portable(dest, job.runtime.pip_platform)
+        _build_direct_url_wheels(work, destination, specs)
+        report = _resolve_package_versions(work)
+        for pin in _missing_wheel_pins(report, destination):
+            _download_or_build_wheel(work, destination, pin, job.runtime)
+        _check_wheels_portable(destination, job.runtime.pip_platform)
 
 
 # --- Public entry ---
@@ -318,7 +316,7 @@ def _assemble_gluewheels(
     else:
         _bundle_host_wheels(job, policy, wheels_dir)
     kept = _omit_pinned_wheels(wheels_dir, policy.omit_pins)
-    write_gluewheels_tree(wheels_dir, kept)
+    _write_requirements_txt(wheels_dir, kept)
 
 
 def build(
@@ -328,6 +326,14 @@ def build(
 ) -> Path:
     """Build dependencies and gluewheels zips under ``job.project_dir``.
 
+    Args:
+        job: Resolved job configuration from ``load_pyproject``.
+        mode: ``"host"`` uses local pip; ``"container"`` builds wheels in the
+            worker-arch Glue Docker image.
+
+    Returns:
+        ``job.project_dir``.
+
     Raises:
         OSError: Host zip I/O failed.
         PipError: Wheel resolution or bundling failed.
@@ -335,14 +341,15 @@ def build(
         DockerError: Docker is unavailable or failed in container mode.
 
     """
-    build_dependencies_zip(
+    _write_zip(
         job.source_dir,
-        job.script,
         job.project_dir / job.dependencies_zip_filename,
+        pattern="*.py",
+        exclude={job.script},
     )
     policy = glue_image_pin_policy(job.runtime, job.dependencies)
     container_mode = mode == "container"
-    with stage_gluewheels_zip(
+    with _stage_gluewheels_zip(
         job.project_dir / job.gluewheels_zip_filename,
         container_writable=container_mode,
     ) as wheels_dir:

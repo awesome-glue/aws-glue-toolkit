@@ -33,27 +33,28 @@ Review the layout below before you change code. The package separates pure domai
 
 - `config.py` — load job `pyproject.toml` and bundled per-version Glue runtime
   metadata (leaf module).
-- `deps.py` — Docker-free PEP 508 parsing, host `file:` resolution, pin policy,
-  and temporary `pip_workspace` staging.
+- `dependencies.py` — Docker-free PEP 508 parsing, host `file:` resolution, pin
+  policy, and temporary `pip_workspace` staging.
 - `build.py` — pure wheel portability/omit checks plus zip packaging, host pip
   bundling, and handoff to `docker.build_wheels_in_container` (holds both pure
   helpers and thin subprocess shells).
 - `docker.py` — container mount constants, container `file:` rewriting,
   `pip.conf` snapshotting, argv builders, `build_wheels_in_container`, `run`,
   and `run_tests` (holds both pure helpers and thin subprocess shells).
-- `run_wrapper.py` — standalone `spark-submit` entry script mounted directly
-  into the Glue container for `gtk run`.
+- `shim.py` — standalone `spark-submit` shim mounted directly into the Glue
+  container for `gtk run`.
 - `cli.py` — Cyclopts CLI, plain-text stdout/stderr output, and data-driven
   exit-code mapping.
 
 ### Where to add code
 
 1. Job config or bundled Glue runtime metadata → `config.py`.
-2. PEP 508 validation, pin policy, or pip workspace staging → `deps.py`.
+2. PEP 508 validation, pin policy, or pip workspace staging →
+   `dependencies.py`.
 3. Zip artifact format or host wheel bundling → `build.py`.
 4. Container mounts, argv builders, `pip.conf` snapshot, or Docker runs →
    `docker.py`.
-5. In-container `spark-submit` entry for `gtk run` → `run_wrapper.py`.
+5. In-container `spark-submit` shim for `gtk run` → `shim.py`.
 6. CLI flags, plain-text output, or exit-code mapping → `cli.py`.
 
 Keep business rules and data transforms in pure helpers. Keep subprocess calls, temp-directory setup, and exit-code mapping in shell functions.

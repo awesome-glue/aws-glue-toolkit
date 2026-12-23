@@ -26,7 +26,7 @@ def _exit_code(value: object) -> int:
     return 1
 
 
-def _jvm_exit(code: int) -> None:
+def _shutdown_driver_jvm(code: int) -> None:
     """Shut down the spark-submit driver JVM via the Py4J gateway."""
     port = environ.get("PYSPARK_GATEWAY_PORT")
     if port is None:
@@ -57,10 +57,10 @@ def _run_script(script: str) -> int:
 
     try:
         _ = runpy.run_path(script, run_name="__main__")
-    except SystemExit as exc:
-        return _exit_code(exc.code)
+    except SystemExit as err:
+        return _exit_code(err.code)
     # Propagate script failures as a non-zero exit for spark-submit.
-    except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+    except Exception:  # noqa: BLE001
         print_exc()
         return 1
     return 0
@@ -69,13 +69,13 @@ def _run_script(script: str) -> int:
 def main() -> None:
     """Run the job script, then shut down the driver so the container exits."""
     if len(sys.argv) < _MIN_ARGV:
-        _ = sys.stderr.write("usage: run_wrapper.py SCRIPT [args...]\n")
+        _ = sys.stderr.write("usage: shim.py SCRIPT [args...]\n")
         _exit(_USAGE_EXIT)
 
     script = sys.argv[1]
     sys.argv = [script, *sys.argv[2:]]
     code = _run_script(script)
-    _jvm_exit(code)
+    _shutdown_driver_jvm(code)
     _exit(code)
 
 

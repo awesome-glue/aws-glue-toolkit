@@ -25,14 +25,13 @@ if TYPE_CHECKING:
 __all__ = [
     "GlueImagePinPolicy",
     "PipError",
-    "PreparedRequirements",
     "RequirementPreparationError",
     "glue_image_pin_policy",
     "parse_requirement",
     "pip_error_from_returncode",
     "pip_workspace",
-    "resolve_file_dep",
-    "resolve_file_deps",
+    "resolve_file_dependency",
+    "rewrite_dependencies_for_host",
 ]
 
 
@@ -85,14 +84,6 @@ def pip_error_from_returncode(
 
 
 @dataclass(frozen=True, slots=True)
-class PreparedRequirements:
-    """Dependency specs rewritten for container or host pip."""
-
-    rewritten_specs: tuple[str, ...]
-    extra_mounts: tuple[tuple[Path, str], ...]
-
-
-@dataclass(frozen=True, slots=True)
 class GlueImagePinPolicy:
     """Pip constraints and gluewheels omit rules for a job resolve.
 
@@ -109,7 +100,11 @@ class GlueImagePinPolicy:
 def parse_requirement(spec: str) -> Requirement | None:
     """Parse one PEP 508 dependency spec, rejecting editables.
 
-    Returns ``None`` for empty or whitespace-only entries.
+    Args:
+        spec: Raw PEP 508 requirement string.
+
+    Returns:
+        Parsed requirement, or ``None`` for blank/whitespace-only entries.
 
     Raises:
         RequirementPreparationError: Editable install or invalid PEP 508 spec.
@@ -136,31 +131,41 @@ def _resolve_file_url(url: str, project_dir: Path) -> Path:
     return (project_dir / url.removeprefix("file:")).resolve()
 
 
-def resolve_file_dep(
+def resolve_file_dependency(
     spec: str,
     project_dir: Path,
 ) -> tuple[str, Path, str] | None:
-    """Return ``(stripped_spec, host_path, file_url)`` for a ``file:`` dep.
+    """Resolve one ``file:`` dependency spec to its host path.
 
-    Returns ``None`` for blank or non-``file:`` dependencies.
+    Args:
+        spec: Raw PEP 508 requirement string.
+        project_dir: Job root directory used to resolve relative paths.
+
+    Returns:
+        ``(stripped_spec, host_path, file_url)`` for ``file:`` dependencies,
+        or ``None`` for blank or non-``file:`` entries.
 
     Raises:
         RequirementPreparationError: Invalid spec, editable, or missing path.
 
     """
-    req = parse_requirement(spec)
-    if req is None or req.url is None or not req.url.startswith("file:"):
+    requirement = parse_requirement(spec)
+    if (
+        requirement is None
+        or requirement.url is None
+        or not requirement.url.startswith("file:")
+    ):
         return None
-    host_path = _resolve_file_url(req.url, project_dir)
+    host_path = _resolve_file_url(requirement.url, project_dir)
     if not host_path.exists():
         msg = f"dependency path does not exist: {host_path}"
         raise RequirementPreparationError(msg)
-    return spec.strip(), host_path, req.url
+    return spec.strip(), host_path, requirement.url
 
 
-def _resolve_one_host_spec(spec: str, project_dir: Path) -> str | None:
-    """Validate one spec and rewrite ``file:`` URLs to host URIs."""
-    resolved = resolve_file_dep(spec, project_dir)
+def _rewrite_host_dependency(spec: str, project_dir: Path) -> str | None:
+    """Validate one dependency and rewrite ``file:`` URLs to host URIs."""
+    resolved = resolve_file_dependency(spec, project_dir)
     if resolved is not None:
         stripped, host_path, file_url = resolved
         return stripped.replace(file_url, host_path.as_uri(), 1)
@@ -168,16 +173,16 @@ def _resolve_one_host_spec(spec: str, project_dir: Path) -> str | None:
     return stripped or None
 
 
-def resolve_file_deps(
+def rewrite_dependencies_for_host(
     specs: Sequence[str],
     project_dir: Path,
 ) -> tuple[str, ...]:
-    """Validate specs and rewrite ``file:`` URLs to absolute host URIs."""
+    """Validate dependencies and rewrite ``file:`` URLs to host URIs."""
     resolved_project = project_dir.resolve()
     return tuple(
         rewritten
         for spec in specs
-        if (rewritten := _resolve_one_host_spec(spec, resolved_project))
+        if (rewritten := _rewrite_host_dependency(spec, resolved_project))
         is not None
     )
 
@@ -185,8 +190,8 @@ def resolve_file_deps(
 # --- Glue image pin policy ---
 
 
-def _canonical_omit_pins(image_pins: Mapping[str, str]) -> dict[str, str]:
-    """Return PEP 503-canonicalized ``name -> version`` omit pins."""
+def _canonicalize_omit_pins(image_pins: Mapping[str, str]) -> dict[str, str]:
+    """Canonicalize image pin names (PEP 503) and reject conflicts."""
     omit_pins: dict[str, str] = {}
     for name, version in image_pins.items():
         canonical = str(canonicalize_name(name))
@@ -205,9 +210,9 @@ def _direct_dependency_names(specs: Sequence[str]) -> frozenset[str]:
     """Return canonical names from direct PEP 508 requirement strings."""
     names: set[str] = set()
     for spec in specs:
-        req = parse_requirement(spec)
-        if req is not None:
-            names.add(canonicalize_name(req.name))
+        requirement = parse_requirement(spec)
+        if requirement is not None:
+            names.add(canonicalize_name(requirement.name))
     return frozenset(names)
 
 
@@ -230,7 +235,7 @@ def glue_image_pin_policy(
     }
     return GlueImagePinPolicy(
         constraint_pins=constraint_pins,
-        omit_pins=_canonical_omit_pins(image_pins),
+        omit_pins=_canonicalize_omit_pins(image_pins),
     )
 
 
@@ -240,7 +245,7 @@ def glue_image_pin_policy(
 @contextmanager
 def pip_workspace(
     requirement_specs: Sequence[str],
-    runtime_package_pins: Mapping[str, str],
+    constraint_pins: Mapping[str, str],
     *,
     container_writable: bool = False,
 ) -> Generator[Path, None, None]:
@@ -260,7 +265,7 @@ def pip_workspace(
         _ = (work / "constraints.txt").write_text(
             "\n".join(
                 f"{name}=={version}"
-                for name, version in runtime_package_pins.items()
+                for name, version in constraint_pins.items()
             ),
             encoding="utf-8",
         )

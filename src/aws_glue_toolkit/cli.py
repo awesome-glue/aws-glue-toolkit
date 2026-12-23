@@ -32,7 +32,10 @@ from pydantic.types import (
 
 from aws_glue_toolkit.build import build as build_job
 from aws_glue_toolkit.config import UnsupportedGlueVersionError, load_pyproject
-from aws_glue_toolkit.deps import PipError, RequirementPreparationError
+from aws_glue_toolkit.dependencies import (
+    PipError,
+    RequirementPreparationError,
+)
 from aws_glue_toolkit.docker import (
     DockerError,
     run as docker_run,
@@ -138,13 +141,13 @@ def _map_error(
     return None
 
 
-def _run_mapped(
+def _call_with_error_handling(
     action: Callable[[], T],
     rules: Sequence[_ErrorRule],
     *,
     worker_platform: str | None = None,
 ) -> T | int:
-    """Run ``action``, writing error and returning exit code on match."""
+    """Call ``action``, writing error text and returning exit code on match."""
     try:
         return action()
     except Exception as err:
@@ -156,21 +159,26 @@ def _run_mapped(
         return code
 
 
-def _run_or_test(
+def _run_job_command(
     job_dir: Path,
-    platform: Literal["native", "worker"],
+    rules: Sequence[_ErrorRule],
     invoke: Callable[[GlueJobProject], int],
+    *,
+    use_worker_platform: bool,
 ) -> int:
-    """Load job and invoke ``run`` or ``run_tests`` with error mapping."""
-    loaded = _run_mapped(lambda: load_pyproject(job_dir), _LOAD_ERROR_RULES)
+    """Load job and invoke ``invoke`` with command error handling."""
+    loaded = _call_with_error_handling(
+        lambda: load_pyproject(job_dir),
+        _LOAD_ERROR_RULES,
+    )
     if isinstance(loaded, int):
         return loaded
     worker_platform = (
-        loaded.runtime.worker_docker_platform if platform == "worker" else None
+        loaded.runtime.worker_docker_platform if use_worker_platform else None
     )
-    return _run_mapped(
+    return _call_with_error_handling(
         lambda: invoke(loaded),
-        _RUN_ERROR_RULES,
+        rules,
         worker_platform=worker_platform,
     )
 
@@ -203,22 +211,17 @@ def build(
     the worker-arch Glue image. Omits any package whose resolved version
     matches a Glue image pin.
     """
-    loaded = _run_mapped(lambda: load_pyproject(job_dir), _LOAD_ERROR_RULES)
-    if isinstance(loaded, int):
-        return loaded
-    worker_platform = (
-        loaded.runtime.worker_docker_platform if mode == "container" else None
-    )
 
-    def _run_build() -> int:
-        project_dir = build_job(loaded, mode=mode)
+    def _run_build(job: GlueJobProject) -> int:
+        project_dir = build_job(job, mode=mode)
         _ = sys.stdout.write(f"Wrote zip files to {project_dir}.\n")
         return 0
 
-    return _run_mapped(
-        _run_build,
+    return _run_job_command(
+        job_dir,
         _BUILD_ERROR_RULES,
-        worker_platform=worker_platform,
+        _run_build,
+        use_worker_platform=mode == "container",
     )
 
 
@@ -245,10 +248,11 @@ def run(
     Forwards additional tokens after ``job_dir`` to the job for
     ``getResolvedOptions``. Container stdout and stderr pass through unchanged.
     """
-    return _run_or_test(
+    return _run_job_command(
         job_dir,
-        platform,
+        _RUN_ERROR_RULES,
         lambda job: docker_run(job, *job_args, platform=platform),
+        use_worker_platform=platform == "worker",
     )
 
 
@@ -276,8 +280,9 @@ def pytest_command(
     present). Forwards additional tokens after ``job_dir`` to ``pytest``.
     Container stdout and stderr pass through unchanged.
     """
-    return _run_or_test(
+    return _run_job_command(
         job_dir,
-        platform,
+        _RUN_ERROR_RULES,
         lambda job: docker_run_tests(job, *pytest_args, platform=platform),
+        use_worker_platform=platform == "worker",
     )

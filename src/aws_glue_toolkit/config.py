@@ -20,18 +20,14 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 __all__ = [
-    "DEFAULT_PACKAGE_VERSION",
-    "DEFAULT_TESTS_DIR",
-    "GlueCoreEngines",
     "GlueJobProject",
     "GlueRuntimeMetadata",
     "UnsupportedGlueVersionError",
     "load_pyproject",
-    "load_runtime",
 ]
 
-DEFAULT_PACKAGE_VERSION: Final[str] = "0.0.0"
-DEFAULT_TESTS_DIR: Final[str] = "tests"
+_DEFAULT_PACKAGE_VERSION: Final[str] = "0.0.0"
+_DEFAULT_TESTS_DIR: Final[str] = "tests"
 
 # --- Errors ---
 
@@ -92,7 +88,8 @@ class GlueJobProject:
 
     Attributes:
         name: ``[project].name``.
-        version: ``[project].version`` (defaults to ``0.0.0``).
+        version: ``[project].version`` (defaults to
+            ``_DEFAULT_PACKAGE_VERSION``).
         project_dir: Directory containing ``pyproject.toml``.
         source_dir: Resolved ``project_dir / source``.
         script: Resolved entry script path under ``source_dir``.
@@ -132,7 +129,7 @@ class _Project(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     name: str
-    version: str = DEFAULT_PACKAGE_VERSION
+    version: str = _DEFAULT_PACKAGE_VERSION
     dependencies: list[str] = Field(default_factory=list)
 
 
@@ -144,7 +141,7 @@ class _AwsGlueToolkit(BaseModel):
     glue_version: str
     source: str
     script: str
-    tests: str = DEFAULT_TESTS_DIR
+    tests: str = _DEFAULT_TESTS_DIR
     dependencies: list[str] = Field(default_factory=list)
 
 
@@ -175,7 +172,7 @@ def _parse_pyproject_text(text: str) -> _PyProject:
     return _PyProject.model_validate(load_toml(text))
 
 
-def load_runtime(glue_version: str) -> GlueRuntimeMetadata:
+def _load_runtime(glue_version: str) -> GlueRuntimeMetadata:
     """Load bundled metadata for one Glue release.
 
     Args:
@@ -229,6 +226,12 @@ def _validate_job_layout(
 def load_pyproject(project_dir: Path) -> GlueJobProject:
     """Load ``project_dir/pyproject.toml`` and resolve job configuration.
 
+    Args:
+        project_dir: Directory containing the job ``pyproject.toml``.
+
+    Returns:
+        Resolved job configuration with bundled Glue runtime metadata.
+
     Raises:
         FileNotFoundError: No ``pyproject.toml`` in ``project_dir``.
         OSError: ``pyproject.toml`` could not be read.
@@ -251,5 +254,5 @@ def load_pyproject(project_dir: Path) -> GlueJobProject:
         script=script_path,
         tests_dir=project_dir / toolkit.tests,
         dependencies=(*parsed.project.dependencies, *toolkit.dependencies),
-        runtime=load_runtime(toolkit.glue_version),
+        runtime=_load_runtime(toolkit.glue_version),
     )
