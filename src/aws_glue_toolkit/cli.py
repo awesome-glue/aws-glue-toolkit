@@ -109,38 +109,6 @@ _BUILD_ERROR_RULES: tuple[_ErrorRule, ...] = (
 )
 
 
-def _format_error_message(
-    err: BaseException,
-    *,
-    worker_platform: str | None,
-) -> str:
-    """Format a plain-text error message, adding QEMU hint when relevant."""
-    message = str(err)
-    if isinstance(err, DockerError) and worker_platform is not None:
-        return (
-            f"{message}\n"
-            f"Could not run worker-arch Docker ({worker_platform}). "
-            "On ARM hosts this usually needs QEMU (or an amd64 machine)."
-        )
-    return message
-
-
-def _map_error(
-    err: BaseException,
-    rules: Sequence[_ErrorRule],
-    *,
-    worker_platform: str | None = None,
-) -> tuple[int, str] | None:
-    """Map ``err`` to ``(exit_code, message)`` using ordered ``rules``."""
-    for exc_types, code in rules:
-        if isinstance(err, exc_types):
-            return int(code), _format_error_message(
-                err,
-                worker_platform=worker_platform,
-            )
-    return None
-
-
 def _call_with_error_handling(
     action: Callable[[], T],
     rules: Sequence[_ErrorRule],
@@ -151,12 +119,21 @@ def _call_with_error_handling(
     try:
         return action()
     except Exception as err:
-        mapped = _map_error(err, rules, worker_platform=worker_platform)
-        if mapped is None:
+        code = next(
+            (c for exc_types, c in rules if isinstance(err, exc_types)),
+            None,
+        )
+        if code is None:
             raise
-        code, message = mapped
+        message = str(err)
+        if isinstance(err, DockerError) and worker_platform is not None:
+            message = (
+                f"{message}\n"
+                f"Could not run worker-arch Docker ({worker_platform}). "
+                "On ARM hosts this usually needs QEMU (or an amd64 machine)."
+            )
         _ = sys.stderr.write(f"{message}\n")
-        return code
+        return int(code)
 
 
 def _run_job_command(

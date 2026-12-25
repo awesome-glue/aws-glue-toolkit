@@ -8,12 +8,10 @@ and container handoff to
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 from json import loads
-from pathlib import Path
+from re import compile as re_compile
 from subprocess import run as subprocess_run  # nosec B404
 from sys import executable
-from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Literal
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -24,13 +22,14 @@ from aws_glue_toolkit.dependencies import (
     glue_image_pin_policy,
     parse_requirement,
     pip_error_from_returncode,
-    pip_workspace,
     rewrite_dependencies_for_host,
 )
 from aws_glue_toolkit.docker import build_wheels_in_container
+from aws_glue_toolkit.workspace import container_temp_dir, pip_workspace
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Generator, Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
+    from pathlib import Path
 
     from aws_glue_toolkit.config import GlueJobProject, GlueRuntimeMetadata
     from aws_glue_toolkit.dependencies import GlueImagePinPolicy
@@ -41,17 +40,99 @@ __all__ = ["build"]
 # --- Pure helpers ---
 
 
-def _check_wheels_portable(destination: Path, pip_platform: str) -> None:
-    """Raise :exc:`PipError` if any wheel is not portable for Glue."""
+_MANYLINUX_LEGACY_PREFIXES = (
+    "manylinux1_",
+    "manylinux2010_",
+    "manylinux2014_",
+)
+_MANYLINUX_PER_GLIBC_RE = re_compile(r"^manylinux_\d+_\d+_(.+)$")
+
+
+def _platform_arch(pip_platform: str) -> str:
+    """Extract the CPU architecture suffix from a ``manylinux*`` tag.
+
+    Args:
+        pip_platform: Target ``manylinux*`` wheel platform tag.
+
+    Returns:
+        Architecture suffix (e.g. ``"x86_64"``), or ``pip_platform`` if
+        unrecognized.
+
+    """
+    for prefix in _MANYLINUX_LEGACY_PREFIXES:
+        if pip_platform.startswith(prefix):
+            return pip_platform.removeprefix(prefix)
+    match = _MANYLINUX_PER_GLIBC_RE.match(pip_platform)
+    return match.group(1) if match else pip_platform
+
+
+def _is_container_platform_portable(platform: str, pip_platform: str) -> bool:
+    """Return whether ``platform`` matches a worker-container wheel.
+
+    Args:
+        platform: Platform tag parsed from a built wheel filename.
+        pip_platform: Target worker ``manylinux*`` platform tag.
+
+    Returns:
+        ``True`` for ``"any"``, ``pip_platform``, ``linux_<arch>``, or
+        compatible ``manylinux*_<arch>`` tags.
+
+    """
+    if platform in {"any", pip_platform}:
+        return True
+    arch = _platform_arch(pip_platform)
+    if platform == f"linux_{arch}":
+        return True
+    if any(
+        platform == f"{prefix}{arch}" for prefix in _MANYLINUX_LEGACY_PREFIXES
+    ):
+        return True
+    match = _MANYLINUX_PER_GLIBC_RE.match(platform)
+    return match is not None and match.group(1) == arch
+
+
+def _check_wheels_portable(
+    destination: Path,
+    pip_platform: str,
+    *,
+    container_mode: bool,
+) -> None:
+    """Validate platform tags of all wheels under ``destination``.
+
+    Args:
+        destination: Directory containing ``*.whl`` artifacts.
+        pip_platform: Target Glue worker wheel platform tag.
+        container_mode: Allow ``linux_<arch>`` and ``manylinux*_<arch>`` tags
+            produced inside the worker container when ``True``.
+
+    Raises:
+        PipError: Any wheel has an incompatible platform tag.
+
+    """
+    mode = "container" if container_mode else "host"
+    arch = _platform_arch(pip_platform)
     for wheel_path in sorted(destination.glob("*.whl")):
         _, _, _, tags = parse_wheel_filename(wheel_path.name)
         platforms = frozenset(tag.platform for tag in tags)
-        if "any" in platforms or pip_platform in platforms:
+        portable = (
+            any(
+                _is_container_platform_portable(platform, pip_platform)
+                for platform in platforms
+            )
+            if container_mode
+            else ("any" in platforms or pip_platform in platforms)
+        )
+        if portable:
             continue
+        expected = (
+            f"'any', {pip_platform!r}, 'linux_{arch}', or manylinux '*_{arch}'"
+            if container_mode
+            else f"'any' or {pip_platform!r}"
+        )
         msg = (
             f"wheel {wheel_path.name} has platform tag(s) "
             f"{', '.join(sorted(platforms))}; "
-            f"expected 'any' or {pip_platform!r} for --mode host"
+            f"expected {expected} for --mode {mode}"
         )
         raise PipError(msg)
 
@@ -102,40 +183,6 @@ def _write_zip(
         for path in root.rglob(pattern):
             if path.is_file() and path not in exclude:
                 archive.write(path, arcname=path.relative_to(root))
-
-
-@contextmanager
-def _stage_gluewheels_zip(
-    destination: Path,
-    *,
-    container_writable: bool = False,
-) -> Generator[Path, None, None]:
-    """Stage ``wheels/`` in a temp directory and zip the tree on exit.
-
-    Sets ``0o755`` / ``0o777`` permissions only when ``container_writable`` is
-    true so host-only builds keep private temp-directory permissions.
-    """
-    with TemporaryDirectory() as tmp:
-        staging_root = Path(tmp)
-        wheels_dir = staging_root / "wheels"
-        wheels_dir.mkdir()
-        if container_writable:
-            staging_root.chmod(0o755)
-            wheels_dir.chmod(0o777)
-
-        yield wheels_dir
-        _write_zip(staging_root, destination)
-
-
-def _write_requirements_txt(
-    wheels_dir: Path,
-    packages: Mapping[str, str],
-) -> None:
-    """Write ``wheels/requirements.txt`` from resolved package pins."""
-    text = "\n".join(
-        f"{name}=={version}" for name, version in sorted(packages.items())
-    )
-    _ = (wheels_dir / "requirements.txt").write_text(text, encoding="utf-8")
 
 
 # --- Host pip wheel pipeline ---
@@ -297,26 +344,9 @@ def _bundle_host_wheels(
         report = _resolve_package_versions(work)
         for pin in _missing_wheel_pins(report, destination):
             _download_or_build_wheel(work, destination, pin, job.runtime)
-        _check_wheels_portable(destination, job.runtime.pip_platform)
 
 
 # --- Public entry ---
-
-
-def _assemble_gluewheels(
-    job: GlueJobProject,
-    policy: GlueImagePinPolicy,
-    wheels_dir: Path,
-    *,
-    container_mode: bool,
-) -> None:
-    """Populate ``wheels_dir``, omit image pins, and write requirements."""
-    if container_mode:
-        build_wheels_in_container(job, wheels_dir)
-    else:
-        _bundle_host_wheels(job, policy, wheels_dir)
-    kept = _omit_pinned_wheels(wheels_dir, policy.omit_pins)
-    _write_requirements_txt(wheels_dir, kept)
 
 
 def build(
@@ -349,14 +379,27 @@ def build(
     )
     policy = glue_image_pin_policy(job.runtime, job.dependencies)
     container_mode = mode == "container"
-    with _stage_gluewheels_zip(
-        job.project_dir / job.gluewheels_zip_filename,
+    destination = job.project_dir / job.gluewheels_zip_filename
+    with container_temp_dir(
         container_writable=container_mode,
+        subdir="wheels",
     ) as wheels_dir:
-        _assemble_gluewheels(
-            job,
-            policy,
+        if container_mode:
+            build_wheels_in_container(job, wheels_dir)
+        else:
+            _bundle_host_wheels(job, policy, wheels_dir)
+        _check_wheels_portable(
             wheels_dir,
+            job.runtime.pip_platform,
             container_mode=container_mode,
         )
+        kept = _omit_pinned_wheels(wheels_dir, policy.omit_pins)
+        requirements = "\n".join(
+            f"{name}=={version}" for name, version in sorted(kept.items())
+        )
+        _ = (wheels_dir / "requirements.txt").write_text(
+            requirements,
+            encoding="utf-8",
+        )
+        _write_zip(wheels_dir.parent, destination)
     return job.project_dir

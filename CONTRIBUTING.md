@@ -29,33 +29,25 @@ uv run pre-commit install
 
 ## Architecture
 
-Review the layout below before you change code. The package separates pure domain helpers from thin subprocess and filesystem shells across 6 functional modules:
+Review the layout below before you change code. The package separates pure domain helpers from thin subprocess and filesystem shells across 7 functional modules:
 
-- `config.py` — load job `pyproject.toml` and bundled per-version Glue runtime
-  metadata (leaf module).
-- `dependencies.py` — Docker-free PEP 508 parsing, host `file:` resolution, pin
-  policy, and temporary `pip_workspace` staging.
-- `build.py` — pure wheel portability/omit checks plus zip packaging, host pip
-  bundling, and handoff to `docker.build_wheels_in_container` (holds both pure
-  helpers and thin subprocess shells).
-- `docker.py` — container mount constants, container `file:` rewriting,
-  `pip.conf` snapshotting, argv builders, `build_wheels_in_container`, `run`,
-  and `run_tests` (holds both pure helpers and thin subprocess shells).
-- `shim.py` — standalone `spark-submit` shim mounted directly into the Glue
-  container for `gtk run`.
-- `cli.py` — Cyclopts CLI, plain-text stdout/stderr output, and data-driven
-  exit-code mapping.
+- `config.py` — load job `pyproject.toml` and bundled per-version Glue runtime metadata (leaf module).
+- `dependencies.py` — pure PEP 508 parsing, `FileDependency` resolution (including `#subdirectory=`), Glue image pin policy, and error types.
+- `workspace.py` — ephemeral pip workspaces, host `pip.conf` snapshotting (`pip._internal`), `files/` archive copying, and `deps.tar` bundling.
+- `build.py` — pure wheel portability/omit checks plus zip packaging, host pip bundling, and handoff to `docker.build_wheels_in_container` (holds both pure helpers and thin subprocess shells).
+- `docker.py` — container mount constants, manifest generation, exit-code translation, `build_wheels_in_container`, `run`, and `run_tests`.
+- `container.py` — standalone entrypoint mounted directly into the Glue container for `deps.tar` extraction, `pip install`/`wheel`, `pytest`, and `spark-submit` (with Py4J driver shutdown).
+- `cli.py` — Cyclopts CLI, plain-text stdout/stderr output, and data-driven exit-code mapping.
 
 ### Where to add code
 
 1. Job config or bundled Glue runtime metadata → `config.py`.
-2. PEP 508 validation, pin policy, or pip workspace staging →
-   `dependencies.py`.
-3. Zip artifact format or host wheel bundling → `build.py`.
-4. Container mounts, argv builders, `pip.conf` snapshot, or Docker runs →
-   `docker.py`.
-5. In-container `spark-submit` shim for `gtk run` → `shim.py`.
-6. CLI flags, plain-text output, or exit-code mapping → `cli.py`.
+2. Pure PEP 508 validation, `file:` resolution, or pin policy → `dependencies.py`.
+3. Temp workspaces, host `pip.conf` snapshot, or `file:` dep staging → `workspace.py`.
+4. Zip artifact format, portability checks, or host wheel bundling → `build.py`.
+5. Container launching, manifest generation, or exit-code mapping → `docker.py`.
+6. In-container dependency setup, `pytest`, or `spark-submit` execution → `container.py`.
+7. CLI flags, plain-text output, or exit-code mapping → `cli.py`.
 
 Keep business rules and data transforms in pure helpers. Keep subprocess calls, temp-directory setup, and exit-code mapping in shell functions.
 

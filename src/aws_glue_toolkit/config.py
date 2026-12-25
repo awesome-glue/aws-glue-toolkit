@@ -167,11 +167,6 @@ class _PyProject(BaseModel):
 # --- Imperative shell ---
 
 
-def _parse_pyproject_text(text: str) -> _PyProject:
-    """Parse and validate raw ``pyproject.toml`` text."""
-    return _PyProject.model_validate(load_toml(text))
-
-
 def _load_runtime(glue_version: str) -> GlueRuntimeMetadata:
     """Load bundled metadata for one Glue release.
 
@@ -241,9 +236,8 @@ def load_pyproject(project_dir: Path) -> GlueJobProject:
         UnsupportedGlueVersionError: No bundled metadata for ``glue_version``.
 
     """
-    parsed = _parse_pyproject_text(
-        (project_dir / "pyproject.toml").read_text(encoding="utf-8"),
-    )
+    text = (project_dir / "pyproject.toml").read_text(encoding="utf-8")
+    parsed = _PyProject.model_validate(load_toml(text))
     toolkit = parsed.tool.aws_glue_toolkit
     source_dir, script_path = _validate_job_layout(project_dir, toolkit)
     return GlueJobProject(

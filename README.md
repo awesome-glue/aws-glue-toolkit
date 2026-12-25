@@ -62,7 +62,7 @@ Each job is a directory containing `pyproject.toml`. `gtk` reads the `[project]`
 | `tool.aws-glue-toolkit.source` | yes | — | Source directory, relative to the job root |
 | `tool.aws-glue-toolkit.script` | yes | — | Entry script, relative to `source` |
 | `tool.aws-glue-toolkit.tests` | no | `tests` | Test directory, relative to the job root |
-| `tool.aws-glue-toolkit.dependencies` | no | `[]` | Extra PEP 508 strings merged after `project.dependencies`; recommended for relative `file:` paths |
+| `tool.aws-glue-toolkit.dependencies` | no | `[]` | Extra PEP 508 strings merged after `project.dependencies`; recommended for relative `file:` paths (supports `#subdirectory=`; local directories are staged into the container without modifying host source trees) |
 
 ## Commands
 
@@ -93,13 +93,13 @@ Documented failure codes follow the Berkeley `sysexits` convention in the 64–7
 
 | Code | Meaning |
 | --- | --- |
-| 65 | Pip or dependency resolution failure (`build`, `run`, or `test`) |
+| 65 | Pip, host `pip.conf`, or dependency resolution/install failure (`build`, `run`, or `test`) |
 | 66 | `pyproject.toml` missing or unreadable |
-| 69 | Docker not available or could not be started |
+| 69 | Docker not available or failed to launch (including Docker exit codes `125`–`127` on `build`, `run`, and `test`) |
 | 70 | **`build` only:** zip or other packaging failure on the host |
 | 78 | Invalid `pyproject.toml`, job layout (missing source, script, or tests directory), unsupported Glue version, or invalid dependency |
 
-Success is `0`; unhandled errors are `1`. **`build`** uses the codes above. **`run`** and **`test`** return the container command’s exit code when pip install and the main command succeed (pytest exit code `1` means failing tests).
+Success is `0`; unhandled errors are `1`. **`build`** uses the codes above. **`run`** and **`test`** return the container command’s exit code when Docker launch and dependency setup succeed (pytest exit code `1` means failing tests); signal terminations (`>= 128`, such as `130` for Ctrl-C) pass through unchanged.
 
 ## License
 

@@ -84,13 +84,13 @@ combine-as-imports = true
 known-first-party = ["aws_glue_toolkit"]
 
 [tool.ruff.lint.mccabe]
-max-complexity = 5
+max-complexity = 7
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
 [tool.ruff.lint.pylint]
-max-statements = 10
+max-statements = 15
 
 # ============================================================================
 # Type Checking

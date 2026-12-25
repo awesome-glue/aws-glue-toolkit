@@ -8,7 +8,7 @@ repos:
     hooks:
       # Git & filesystem blockers
       - id: check-added-large-files
-        args: ['--maxkb=20']
+        args: ['--maxkb=16']
         exclude: ^uv\.lock$
       - id: check-case-conflict
       - id: check-executables-have-shebangs
