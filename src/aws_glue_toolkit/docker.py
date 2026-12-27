@@ -17,7 +17,7 @@ from shutil import which
 from subprocess import run as subprocess_run  # nosec B404
 from typing import TYPE_CHECKING, Literal, cast
 
-from aws_glue_toolkit.config import docker_platform_for, resolve_worker_arch
+from aws_glue_toolkit.config import DOCKER_PLATFORM
 from aws_glue_toolkit.dependencies import (
     PipError,
     glue_image_pin_policy,
@@ -35,11 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Sequence
     from subprocess import CompletedProcess  # nosec B404
 
-    from aws_glue_toolkit.config import (
-        GlueJobProject,
-        GlueRuntimeMetadata,
-        WorkerArch,
-    )
+    from aws_glue_toolkit.config import GlueJobProject, WorkerArch
 
 __all__ = [
     "DockerError",
@@ -281,16 +277,6 @@ def _run_in_container(job: GlueJobProject, spec: _ContainerSpec) -> int:
         return _check_exit(result, staged.path, capture=spec.capture)
 
 
-def _resolve_docker_platform(
-    runtime: GlueRuntimeMetadata,
-    worker_arch: WorkerArch | None,
-) -> str | None:
-    """Resolve optional ``worker_arch`` to a Docker ``--platform`` value."""
-    if worker_arch is None:
-        return None
-    return docker_platform_for(resolve_worker_arch(runtime, worker_arch))
-
-
 # --- Public entry points ---
 
 
@@ -306,21 +292,18 @@ def build_wheels_in_container(
         job: Resolved job configuration from ``load_pyproject``.
         wheels_dir: Staging ``wheels/`` directory inside a container-writable
             parent mounted at ``GLUEWHEELS_STAGING_MOUNT``.
-        target_arch: Target Glue worker CPU architecture.
+        target_arch: Validated target Glue worker CPU architecture.
 
     Raises:
-        UnsupportedWorkerArchError: ``target_arch`` is not supported by
-            ``job.runtime``.
         DockerError: Docker CLI/daemon failure (including exit
             ``125``/``126``/``127``).
         PipError: Host pip config invalid or non-zero exit from ``pip wheel``.
         RequirementPreparationError: A dependency spec could not be prepared.
 
     """
-    resolved = resolve_worker_arch(job.runtime, target_arch)
     spec = _ContainerSpec(
         mode="wheels",
-        platform=docker_platform_for(resolved),
+        platform=DOCKER_PLATFORM[target_arch],
         include_pip=True,
         capture=True,
         extra_mounts=[
@@ -341,22 +324,23 @@ def run(
     Args:
         job: Resolved job configuration from ``load_pyproject``.
         *job_args: Extra CLI tokens forwarded to the job script.
-        worker_arch: Glue worker CPU architecture, or ``None`` for host native.
+        worker_arch: Validated Glue worker CPU architecture, or ``None`` for
+            host native.
 
     Returns:
         Exit code returned by the container process (including signals
         ``>= 128``).
 
     Raises:
-        UnsupportedWorkerArchError: ``worker_arch`` is not supported by
-            ``job.runtime``.
         DockerError: Docker unavailable, launch failed, or exit
             ``125``/``126``/``127``.
         PipError: Host pip config invalid or container dependency setup failed.
         RequirementPreparationError: A dependency spec could not be prepared.
 
     """
-    docker_platform = _resolve_docker_platform(job.runtime, worker_arch)
+    docker_platform = (
+        None if worker_arch is None else DOCKER_PLATFORM[worker_arch]
+    )
     script_path = _workspace_path(job.project_dir, job.script)
     has_job_name = any(
         token == "--JOB_NAME"  # noqa: S105  # nosec B105
@@ -389,15 +373,14 @@ def run_tests(
     Args:
         job: Resolved job configuration from ``load_pyproject``.
         *pytest_args: Extra CLI tokens forwarded to ``pytest``.
-        worker_arch: Glue worker CPU architecture, or ``None`` for host native.
+        worker_arch: Validated Glue worker CPU architecture, or ``None`` for
+            host native.
 
     Returns:
         Exit code returned by the container process (including signals
         ``>= 128``).
 
     Raises:
-        UnsupportedWorkerArchError: ``worker_arch`` is not supported by
-            ``job.runtime``.
         ValueError: Configured ``tests`` directory does not exist.
         DockerError: Docker unavailable, launch failed, or exit
             ``125``/``126``/``127``.
@@ -405,7 +388,9 @@ def run_tests(
         RequirementPreparationError: A dependency spec could not be prepared.
 
     """
-    docker_platform = _resolve_docker_platform(job.runtime, worker_arch)
+    docker_platform = (
+        None if worker_arch is None else DOCKER_PLATFORM[worker_arch]
+    )
     if not job.tests_dir.is_dir():
         msg = f"tests directory not found: {job.tests_dir}"
         raise ValueError(msg)

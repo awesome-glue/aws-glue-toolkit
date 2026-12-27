@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from importlib.resources import files
+from json import loads
 from platform import machine
 from tomllib import loads as load_toml
 from typing import TYPE_CHECKING, Final, Literal
@@ -20,31 +21,31 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 __all__ = [
+    "DOCKER_PLATFORM",
+    "WHEEL_ARCH",
     "GlueJobProject",
     "GlueRuntimeMetadata",
     "UnsupportedGlueVersionError",
     "UnsupportedWorkerArchError",
     "WorkerArch",
     "detect_host_worker_arch",
-    "docker_platform_for",
     "load_pyproject",
     "resolve_worker_arch",
-    "wheel_arch_for",
 ]
 
 WorkerArch = Literal["x86_64", "arm64"]
 
-_DEFAULT_PACKAGE_VERSION: Final[str] = "0.0.0"
-_DEFAULT_TESTS_DIR: Final[str] = "tests"
-_GLIBC_PATTERN: Final[str] = r"^\d+\.\d+$"
-_ARCH_WHEEL_MAP: Final[dict[WorkerArch, str]] = {
-    "x86_64": "x86_64",
-    "arm64": "aarch64",
-}
-_ARCH_DOCKER_MAP: Final[dict[WorkerArch, str]] = {
+DOCKER_PLATFORM: Final[dict[WorkerArch, str]] = {
     "x86_64": "linux/amd64",
     "arm64": "linux/arm64",
 }
+WHEEL_ARCH: Final[dict[WorkerArch, str]] = {
+    "x86_64": "x86_64",
+    "arm64": "aarch64",
+}
+
+_DEFAULT_PACKAGE_VERSION: Final[str] = "0.0.0"
+_DEFAULT_TESTS_DIR: Final[str] = "tests"
 
 # --- Errors ---
 
@@ -98,16 +99,6 @@ class UnsupportedWorkerArchError(Exception):
 
 
 # --- Architecture helpers ---
-
-
-def wheel_arch_for(arch: WorkerArch) -> str:
-    """Return the PEP 600 wheel architecture tag for ``arch``."""
-    return _ARCH_WHEEL_MAP[arch]
-
-
-def docker_platform_for(arch: WorkerArch) -> str:
-    """Return the Docker ``--platform`` value for ``arch``."""
-    return _ARCH_DOCKER_MAP[arch]
 
 
 def detect_host_worker_arch() -> WorkerArch | None:
@@ -268,30 +259,6 @@ class _PyProject(BaseModel):
     tool: _Tool
 
 
-class _CoreEnginesJson(BaseModel):
-    """``core_engines`` object inside ``glue-{version}.json``."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    spark: str
-    python: str
-    scala: str
-
-
-class _RuntimeMetadataJson(BaseModel):
-    """Bundled runtime snapshot schema for ``glue-{version}.json``."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    glue_version: str
-    core_engines: _CoreEnginesJson
-    default_worker_arch: WorkerArch
-    supported_worker_arches: tuple[WorkerArch, ...] = Field(min_length=1)
-    glibc: str = Field(pattern=_GLIBC_PATTERN)
-    python_packages: dict[str, str]
-    docker_image: str
-
-
 # --- Imperative shell ---
 
 
@@ -306,8 +273,6 @@ def _load_runtime(glue_version: str) -> GlueRuntimeMetadata:
 
     Raises:
         UnsupportedGlueVersionError: No bundled JSON for ``glue_version``.
-        pydantic.ValidationError: Bundled JSON failed schema validation.
-        ValueError: ``default_worker_arch`` not in ``supported_worker_arches``.
 
     """
     resource = files("aws_glue_toolkit").joinpath(
@@ -317,27 +282,19 @@ def _load_runtime(glue_version: str) -> GlueRuntimeMetadata:
     if not resource.is_file():
         raise UnsupportedGlueVersionError(glue_version)
 
-    data = _RuntimeMetadataJson.model_validate_json(
-        resource.read_text(encoding="utf-8"),
-    )
-    if data.default_worker_arch not in data.supported_worker_arches:
-        msg = (
-            f"default_worker_arch {data.default_worker_arch!r} is not "
-            f"in supported_worker_arches for Glue {glue_version}"
-        )
-        raise ValueError(msg)
+    data = loads(resource.read_text(encoding="utf-8"))
     return GlueRuntimeMetadata(
-        glue_version=data.glue_version,
+        glue_version=data["glue_version"],
         core_engines=GlueCoreEngines(
-            spark=data.core_engines.spark,
-            python=data.core_engines.python,
-            scala=data.core_engines.scala,
+            spark=data["core_engines"]["spark"],
+            python=data["core_engines"]["python"],
+            scala=data["core_engines"]["scala"],
         ),
-        default_worker_arch=data.default_worker_arch,
-        supported_worker_arches=data.supported_worker_arches,
-        glibc=data.glibc,
-        python_packages=data.python_packages,
-        docker_image=data.docker_image,
+        default_worker_arch=data["default_worker_arch"],
+        supported_worker_arches=tuple(data["supported_worker_arches"]),
+        glibc=data["glibc"],
+        python_packages=data["python_packages"],
+        docker_image=data["docker_image"],
     )
 
 

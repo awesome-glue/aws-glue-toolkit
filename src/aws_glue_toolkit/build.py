@@ -17,7 +17,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from packaging.utils import canonicalize_name, parse_wheel_filename
 
-from aws_glue_toolkit.config import resolve_worker_arch, wheel_arch_for
+from aws_glue_toolkit.config import WHEEL_ARCH
 from aws_glue_toolkit.dependencies import (
     PipError,
     glue_image_pin_policy,
@@ -46,57 +46,22 @@ __all__ = ["build"]
 
 
 _MANYLINUX_PER_GLIBC_RE = re_compile(r"^manylinux_(\d+)_(\d+)_(.+)$")
-_GLIBC_PARTS = 2
-_MANYLINUX_GLIBC_MAJOR = 2
 _MIN_MANYLINUX_2014: tuple[int, int] = (2, 17)
 _MIN_MANYLINUX_2010: tuple[int, int] = (2, 12)
 _MIN_MANYLINUX_1: tuple[int, int] = (2, 5)
 
 
 def _parse_glibc(glibc: str) -> tuple[int, int]:
-    """Parse a ``major.minor`` glibc string into an integer tuple.
-
-    Args:
-        glibc: glibc version string such as ``"2.34"``.
-
-    Returns:
-        ``(major, minor)`` integer pair.
-
-    Raises:
-        ValueError: ``glibc`` is not a ``major.minor`` digit string.
-
-    """
-    parts = glibc.split(".")
-    if len(parts) != _GLIBC_PARTS or not all(p.isdigit() for p in parts):
-        msg = f"invalid glibc version: {glibc!r}"
-        raise ValueError(msg)
-    return int(parts[0]), int(parts[1])
+    """Parse a bundled ``major.minor`` glibc string into an integer pair."""
+    major, minor = glibc.split(".")
+    return int(major), int(minor)
 
 
 def _compatible_pip_platforms(
     wheel_arch: str,
     max_glibc: tuple[int, int],
 ) -> tuple[str, ...]:
-    """Return ordered ``pip --platform`` tags up to ``max_glibc``.
-
-    Args:
-        wheel_arch: PEP 600 architecture tag (``"x86_64"`` or ``"aarch64"``).
-        max_glibc: Maximum target ``(major, minor)`` glibc version.
-
-    Returns:
-        Contiguous ``manylinux_2_*`` tags down to ``2_17``, plus legacy
-        aliases compatible with ``wheel_arch`` and ``max_glibc``.
-
-    Raises:
-        ValueError: ``max_glibc`` is older than ``manylinux2014`` (``2.17``)
-            or has an unsupported major version.
-
-    """
-    if max_glibc[0] != _MANYLINUX_GLIBC_MAJOR or (
-        max_glibc < _MIN_MANYLINUX_2014
-    ):
-        msg = f"unsupported max glibc for manylinux tags: {max_glibc!r}"
-        raise ValueError(msg)
+    """Return ordered ``pip --platform`` tags up to ``max_glibc``."""
     tags = [
         f"manylinux_2_{minor}_{wheel_arch}"
         for minor in range(max_glibc[1], _MIN_MANYLINUX_2014[1] - 1, -1)
@@ -164,7 +129,7 @@ def _check_wheels_portable(
 
     """
     mode = "container" if container_mode else "host"
-    wheel_arch = wheel_arch_for(target_arch)
+    wheel_arch = WHEEL_ARCH[target_arch]
     max_glibc = _parse_glibc(runtime.glibc)
     for wheel_path in sorted(destination.glob("*.whl")):
         _, _, _, tags = parse_wheel_filename(wheel_path.name)
@@ -367,7 +332,7 @@ def _download_or_build_wheel(
     pin_in = work / "pin.in"
     _ = pin_in.write_text(pin + "\n", encoding="utf-8")
     platforms = _compatible_pip_platforms(
-        wheel_arch_for(target_arch),
+        WHEEL_ARCH[target_arch],
         _parse_glibc(runtime.glibc),
     )
     platform_flags = [
@@ -472,21 +437,18 @@ def build(
         job: Resolved job configuration from ``load_pyproject``.
         mode: ``"host"`` uses local pip; ``"container"`` builds wheels in the
             target-architecture Glue Docker image.
-        target_arch: Target Glue worker CPU architecture.
+        target_arch: Validated target Glue worker CPU architecture.
 
     Returns:
         ``job.project_dir``.
 
     Raises:
-        UnsupportedWorkerArchError: ``target_arch`` is not supported by
-            ``job.runtime``.
         OSError: Host zip I/O failed.
         PipError: Wheel resolution or bundling failed.
         RequirementPreparationError: A dependency spec could not be prepared.
         DockerError: Docker is unavailable or failed in container mode.
 
     """
-    resolved_arch = resolve_worker_arch(job.runtime, target_arch)
     _write_zip(
         job.source_dir,
         job.project_dir / job.dependencies_zip_filename,
@@ -497,7 +459,7 @@ def build(
     _write_gluewheels_zip(
         job,
         policy,
-        resolved_arch,
+        target_arch,
         container_mode=mode == "container",
     )
     return job.project_dir

@@ -21,7 +21,6 @@ Example::
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
 from enum import IntEnum
 from pathlib import Path
 from tomllib import TOMLDecodeError
@@ -35,11 +34,11 @@ from pydantic.types import (
 
 from aws_glue_toolkit.build import build as build_job
 from aws_glue_toolkit.config import (
+    DOCKER_PLATFORM,
     UnsupportedGlueVersionError,
     UnsupportedWorkerArchError,
     WorkerArch,  # noqa: TC001  # CLI coercion needs runtime type
     detect_host_worker_arch,
-    docker_platform_for,
     load_pyproject,
     resolve_worker_arch,
 )
@@ -110,19 +109,13 @@ _LOAD_ERROR_RULES: tuple[_ErrorRule, ...] = (
 # RequirementPreparationError subclasses ValueError, so it must precede it.
 _RUN_ERROR_RULES: tuple[_ErrorRule, ...] = (
     ((DockerError,), GtkExitCode.UNAVAILABLE),
-    (
-        (RequirementPreparationError, UnsupportedWorkerArchError, ValueError),
-        GtkExitCode.CONFIG,
-    ),
+    ((RequirementPreparationError, ValueError), GtkExitCode.CONFIG),
     ((PipError,), GtkExitCode.DATAERR),
 )
 
 _BUILD_ERROR_RULES: tuple[_ErrorRule, ...] = (
     ((DockerError,), GtkExitCode.UNAVAILABLE),
-    (
-        (RequirementPreparationError, UnsupportedWorkerArchError),
-        GtkExitCode.CONFIG,
-    ),
+    ((RequirementPreparationError,), GtkExitCode.CONFIG),
     ((PipError,), GtkExitCode.DATAERR),
     ((OSError,), GtkExitCode.SOFTWARE),
 )
@@ -133,7 +126,7 @@ def _format_cross_arch_hint(target_arch: WorkerArch) -> str | None:
     host_arch = detect_host_worker_arch()
     if host_arch is None or host_arch == target_arch:
         return None
-    docker_platform = docker_platform_for(target_arch)
+    docker_platform = DOCKER_PLATFORM[target_arch]
     return (
         f"Could not run {target_arch} Docker ({docker_platform}) "
         f"on this {host_arch} host. Cross-architecture runs require "
@@ -142,40 +135,16 @@ def _format_cross_arch_hint(target_arch: WorkerArch) -> str | None:
     )
 
 
-@dataclass(frozen=True, slots=True)
-class _CommandArch:
-    """Architecture resolution options for a single CLI invocation."""
-
-    worker_arch: WorkerArch | None
-    resolve_for_build: bool
-    use_docker_target_arch: bool
-
-
 def _emit_mismatch_notice(project_worker_arch: WorkerArch) -> None:
-    """Warn on stderr when a native run differs from project worker_arch."""
+    """Warn on stderr when no arch is passed on a mismatched host."""
     host_arch = detect_host_worker_arch()
     if host_arch is not None and host_arch != project_worker_arch:
         msg = (
-            f"Note: running native {host_arch} container "
-            f"(project worker_arch is {project_worker_arch}); "
+            f"Note: no --worker-arch passed (host is {host_arch}, "
+            f"project worker_arch is {project_worker_arch}); "
             f"pass --worker-arch {project_worker_arch} for worker parity.\n"
         )
         _ = sys.stderr.write(msg)
-
-
-def _resolve_command_arch(
-    job: GlueJobProject,
-    worker_arch: WorkerArch | None,
-    *,
-    resolve_for_build: bool,
-) -> WorkerArch | None:
-    """Resolve CLI ``--worker-arch`` for build or run/test."""
-    if resolve_for_build:
-        requested = job.worker_arch if worker_arch is None else worker_arch
-        return resolve_worker_arch(job.runtime, requested)
-    if worker_arch is not None:
-        return resolve_worker_arch(job.runtime, worker_arch)
-    return None
 
 
 def _call_with_error_handling(
@@ -203,43 +172,48 @@ def _call_with_error_handling(
         return int(code)
 
 
-def _run_job_command(
+def _run_container_command(
     job_dir: Path,
-    rules: Sequence[_ErrorRule],
     invoke: Callable[[GlueJobProject, WorkerArch | None], int],
     *,
-    arch_options: _CommandArch,
+    worker_arch: WorkerArch | None,
 ) -> int:
-    """Load job, resolve arch, and invoke ``invoke`` with error handling."""
+    """Load job, validate optional ``worker_arch``, and run in Docker."""
     loaded = _call_with_error_handling(
         lambda: load_pyproject(job_dir),
         _LOAD_ERROR_RULES,
     )
     if isinstance(loaded, int):
         return loaded
-
-    def _resolve() -> WorkerArch | None:
-        return _resolve_command_arch(
-            loaded,
-            arch_options.worker_arch,
-            resolve_for_build=arch_options.resolve_for_build,
+    selected_arch: WorkerArch | int | None = (
+        None
+        if worker_arch is None
+        else _call_with_error_handling(
+            lambda: resolve_worker_arch(loaded.runtime, worker_arch),
+            _LOAD_ERROR_RULES,
         )
-
-    selected_arch: WorkerArch | int | None = _call_with_error_handling(
-        _resolve,
-        _LOAD_ERROR_RULES,
     )
     if isinstance(selected_arch, int):
         return selected_arch
-    if not arch_options.resolve_for_build and selected_arch is None:
+    if selected_arch is None:
         _emit_mismatch_notice(loaded.worker_arch)
     return _call_with_error_handling(
         lambda: invoke(loaded, selected_arch),
-        rules,
-        target_arch=(
-            selected_arch if arch_options.use_docker_target_arch else None
-        ),
+        _RUN_ERROR_RULES,
+        target_arch=selected_arch,
     )
+
+
+def _invoke_build(
+    job: GlueJobProject,
+    *,
+    mode: Literal["host", "container"],
+    target_arch: WorkerArch,
+) -> int:
+    """Run ``build_job`` and print the output summary."""
+    project_dir = build_job(job, mode=mode, target_arch=target_arch)
+    _ = sys.stdout.write(f"Wrote {target_arch} zip files to {project_dir}.\n")
+    return 0
 
 
 # --- Commands ---
@@ -280,25 +254,25 @@ def build(
     the target-arch Glue image. Omits any package whose resolved version
     matches a Glue image pin.
     """
-
-    def _run_build(
-        job: GlueJobProject,
-        selected_arch: WorkerArch | None,
-    ) -> int:
-        arch = job.worker_arch if selected_arch is None else selected_arch
-        project_dir = build_job(job, mode=mode, target_arch=arch)
-        _ = sys.stdout.write(f"Wrote {arch} zip files to {project_dir}.\n")
-        return 0
-
-    return _run_job_command(
-        job_dir,
-        _BUILD_ERROR_RULES,
-        _run_build,
-        arch_options=_CommandArch(
-            worker_arch=worker_arch,
-            resolve_for_build=True,
-            use_docker_target_arch=mode == "container",
+    loaded = _call_with_error_handling(
+        lambda: load_pyproject(job_dir),
+        _LOAD_ERROR_RULES,
+    )
+    if isinstance(loaded, int):
+        return loaded
+    arch: WorkerArch | int = _call_with_error_handling(
+        lambda: resolve_worker_arch(
+            loaded.runtime,
+            loaded.worker_arch if worker_arch is None else worker_arch,
         ),
+        _LOAD_ERROR_RULES,
+    )
+    if isinstance(arch, int):
+        return arch
+    return _call_with_error_handling(
+        lambda: _invoke_build(loaded, mode=mode, target_arch=arch),
+        _BUILD_ERROR_RULES,
+        target_arch=arch if mode == "container" else None,
     )
 
 
@@ -327,15 +301,10 @@ def run(
     when ``--worker-arch`` is omitted on a mismatched host, ``gtk`` writes a
     one-line notice to stderr before starting Docker.
     """
-    return _run_job_command(
+    return _run_container_command(
         job_dir,
-        _RUN_ERROR_RULES,
         lambda job, arch: docker_run(job, *job_args, worker_arch=arch),
-        arch_options=_CommandArch(
-            worker_arch=worker_arch,
-            resolve_for_build=False,
-            use_docker_target_arch=True,
-        ),
+        worker_arch=worker_arch,
     )
 
 
@@ -365,17 +334,12 @@ def pytest_command(
     is omitted on a mismatched host, ``gtk`` writes a one-line notice to
     stderr before starting Docker.
     """
-    return _run_job_command(
+    return _run_container_command(
         job_dir,
-        _RUN_ERROR_RULES,
         lambda job, arch: docker_run_tests(
             job,
             *pytest_args,
             worker_arch=arch,
         ),
-        arch_options=_CommandArch(
-            worker_arch=worker_arch,
-            resolve_for_build=False,
-            use_docker_target_arch=True,
-        ),
+        worker_arch=worker_arch,
     )
