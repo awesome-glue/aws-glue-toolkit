@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">AWS Glue Toolkit logo</title>
+  <!--
+    Sub-Brand Symbol — Faceted Whale + > CLI Prompt Eye (256x256, 0/45/90-deg, fill-rule=evenodd).
+  -->
+  <path fill="#1A7AE8" fill-rule="evenodd" d="M 20 46 H 56 L 70 60 L 84 46 H 120 L 86 80 V 98 L 108 120 L 160 68 H 208 L 236 96 V 132 H 180 L 142 170 H 86 L 46 130 V 72 Z M 176 80 H 192 L 212 100 L 192 120 H 176 L 196 100 Z"/>
+  <path fill="#00B8D4" d="M 88 188 H 148 L 186 150 H 234 L 174 210 H 110 Z"/>
+</svg>

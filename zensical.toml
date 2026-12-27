@@ -2,25 +2,55 @@
 
 [project]
 site_name = "AWS Glue Toolkit"
-site_description = "A streamlined CLI utility designed to simplify the AWS Glue development lifecycle."
+site_description = "Build, run, and test AWS Glue 5.0+ jobs locally from a single pyproject.toml."
 site_url = "https://awesome-glue.github.io/aws-glue-toolkit/"
 repo_url = "https://github.com/awesome-glue/aws-glue-toolkit"
+repo_name = "awesome-glue/aws-glue-toolkit"
+
+extra_css = [
+  "stylesheets/brand.css",
+]
 
 nav = [
-  { "Home" = "index.md" },
+  { "Overview" = "index.md" },
+  { "Lifecycle" = [
+    { "Quickstart" = "quickstart.md" },
+    { "Configure" = "configure.md" },
+    { "Test & Run" = "test-and-run.md" },
+    { "Build & Deploy" = "build-and-deploy.md" },
+  ] },
+  { "Reference" = [
+    { "pyproject.toml Schema" = "schema.md" },
+    { "CLI & Exit Codes" = "cli.md" },
+    { "Glue Runtimes" = "runtimes.md" },
+    { "Comparison & Scope" = "comparison.md" },
+  ] },
+  { "Troubleshooting" = [
+    { "Exit 65: Dependencies & pip" = "troubleshooting/exit-65.md" },
+    { "Exit 78: Config & specs" = "troubleshooting/exit-78.md" },
+    { "Exit 66, 69, 70: Files & Docker" = "troubleshooting/exit-66-69-70.md" },
+  ] },
 ]
 
 # -- Theme -------------------------------------------------------------------
 
 [project.theme]
+logo = "assets/toolkit-symbol-color.svg"
+favicon = "assets/favicon.svg"
 features = [
   "content.code.annotate",
   "content.code.copy",
   "navigation.footer",
   "navigation.instant",
-  "navigation.top",
+  "navigation.tabs",
+  "navigation.tabs.sticky",
   "search.highlight",
+  "search.suggest",
 ]
+
+[project.theme.font]
+text = "Host Grotesk"
+code = "JetBrains Mono"
 
 [project.theme.icon]
 repo = "fontawesome/brands/github"
@@ -28,29 +58,40 @@ repo = "fontawesome/brands/github"
 # Color scheme: auto / light / dark
 [[project.theme.palette]]
 media = "(prefers-color-scheme)"
+primary = "custom"
+accent = "custom"
 toggle = { icon = "lucide/sun-moon", name = "Follow system" }
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"
 scheme = "default"
+primary = "custom"
+accent = "custom"
 toggle = { icon = "lucide/sun", name = "Light mode" }
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: dark)"
 scheme = "slate"
+primary = "custom"
+accent = "custom"
 toggle = { icon = "lucide/moon", name = "Dark mode" }
 
-# -- Markdown extensions ------------------------------------------------------
+# -- Markdown extensions -----------------------------------------------------
 
 [project.markdown_extensions]
 admonition = {}
+attr_list = {}
+md_in_html = {}
+tables = {}
 
-[project.markdown_extensions.pymdownx]
-details = {}
-inlinehilite = {}
+[project.markdown_extensions.toc]
+permalink = true
+
+[project.markdown_extensions.pymdownx.emoji]
+emoji_index = "zensical.extensions.emoji.twemoji"
+emoji_generator = "zensical.extensions.emoji.to_svg"
 
 [project.markdown_extensions.pymdownx.highlight]
-anchor_linenums = true
 line_spans = "__span"
 pygments_lang_class = true
 
@@ -58,3 +99,6 @@ pygments_lang_class = true
 custom_fences = [
   { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
 ]
+
+[project.markdown_extensions.pymdownx.tabbed]
+alternate_style = true

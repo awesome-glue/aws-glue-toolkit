@@ -34,7 +34,7 @@ version = "0.1.0"
 dependencies = ["pandas>=2"]
 
 [tool.aws-glue-toolkit]
-glue_version = "5.1"
+glue_version = "6.0"
 source = "src"
 script = "__main__.py"
 tests = "tests"
@@ -85,7 +85,7 @@ Use `gtk build` to verify dependencies against Glue runtime pins. It writes two 
 | File | Glue parameter | Contents |
 | --- | --- | --- |
 | `{name}-{version}.dependencies.zip` | `--extra-py-files` | `.py` files under `source`, except the entry script |
-| `{name}-{version}.gluewheels.zip` | `--additional-python-modules` (Glue 5.0+) | `wheels/requirements.txt` and `*.whl` per [AWS Glue Appendix A](https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-python-libraries.html) |
+| `{name}-{version}.gluewheels.zip` | `--additional-python-modules` (Glue 5.0+) | `wheels/requirements.txt` and `*.whl` ([AWS Glue docs](https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-python-libraries.html)) |
 
 ## Exit codes
 

@@ -1,0 +1,50 @@
+# Exit `78` — Config & specs
+
+`pyproject.toml` validation, job layout checks, `glue_version`, or dependency specs failed. For all exit codes, see [CLI & Exit Codes](../cli.md#exit-codes).
+
+## Unsupported Glue version
+
+```text
+unsupported glue version: '4.0'
+```
+
+**Why:** There is no bundled Glue release for that version string.
+
+**Fix:** Use a bundled AWS Glue 5.0+ release listed in [Glue Runtimes](../runtimes.md).
+
+## Editable install rejected
+
+```text
+editable installs are not supported for Glue deployment
+```
+
+**Why:** A dependency entry starts with `-e ` or `--editable`.
+
+**Fix:** Replace it with a regular `file:` requirement:
+
+```toml
+[tool.aws-glue-toolkit]
+dependencies = [
+  "shared-utils @ file:../libs/shared-utils",
+]
+```
+
+## Invalid `file:` or `#subdirectory=` path
+
+| Error message | Fix |
+| --- | --- |
+| `dependency path does not exist: ...` | Check the path relative to the job root (not your shell directory) |
+| `multiple subdirectory fragments are not supported` | Keep only one `subdirectory=` key in the `#...` fragment |
+| `subdirectory fragment must not be empty` | Add a value after `subdirectory=` or remove the fragment |
+| `subdirectory must be relative: ...` | Remove the leading `/` |
+| `subdirectory escapes base path: ...` | Point to a path inside the `file:` URL's base directory |
+
+## Missing `tests` directory
+
+```text
+tests directory not found: /path/to/job/tests
+```
+
+**Fix:** Create the folder or update `tool.aws-glue-toolkit.tests` to match your layout.
+
+Still stuck? Search or open an issue on [GitHub Issues](https://github.com/awesome-glue/aws-glue-toolkit/issues).

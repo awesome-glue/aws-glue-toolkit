@@ -1,0 +1,30 @@
+# Exit `65` — Dependencies & `pip`
+
+Dependency resolution, `pip.conf` parsing, wheel portability checks, or container package installs failed. For all exit codes, see [CLI & Exit Codes](../cli.md#exit-codes).
+
+## Incompatible wheel platform tag
+
+```text
+wheel foo-1.2.3-cp313-cp313-macosx_14_0_arm64.whl has platform tag(s) macosx_14_0_arm64; expected 'any' or 'manylinux2014_x86_64' for --mode host
+```
+
+**Why:** During `gtk build --mode host`, `pip` built a wheel locally for your host OS/CPU (either via sdist fallback or a direct `file:`/`git+` dependency).
+
+**Fix:** Run `gtk build . --mode container` to compile the wheel inside the AWS Glue `linux/amd64` image.
+
+## Container dependency install failure
+
+```text
+dependency installation failed in container
+```
+
+- Exit code **`65`**: dependency installation inside Docker failed before your script or `pytest` started.
+- Exit code **`1`**: setup succeeded, and your job or `pytest` exited `1` (for example, failing tests).
+
+## Host `pip.conf` load failure
+
+**Why:** `gtk` could not read or parse your host pip configuration before starting Docker.
+
+**Fix:** Run `pip config debug` on your host to see which files and `PIP_CONFIG_FILE` values pip is reading, then fix any syntax error. (Note: host-local keys like `cache-dir` and `cert` are stripped automatically — see [Private PyPI](../configure.md#private-pypi).)
+
+Still stuck? Search or open an issue on [GitHub Issues](https://github.com/awesome-glue/aws-glue-toolkit/issues).

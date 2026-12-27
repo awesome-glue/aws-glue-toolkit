@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><title>AWS Glue Toolkit icon</title><g transform="translate(-14.98 -21.21) scale(1.117)">
+  <title id="title">AWS Glue Toolkit icon (small-size cut)</title>
+  <!--
+    Small-Size Cut (16-24 px): deeper tail V-notch, 22u channel, bolder > chevron eye.
+  -->
+  <path fill="#1A7AE8" fill-rule="evenodd" d="M 18 44 H 54 L 70 66 L 86 44 H 122 L 86 80 V 98 L 108 120 L 160 68 H 208 L 238 98 V 132 H 178 L 140 170 H 84 L 44 130 V 70 Z M 173 78 H 191 L 213 100 L 191 122 H 173 L 195 100 Z"/>
+  <path fill="#00B8D4" d="M 88 192 H 150 L 188 154 H 236 L 176 214 H 110 Z"/>
+</g></svg>
