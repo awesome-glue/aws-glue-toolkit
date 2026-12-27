@@ -10,7 +10,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from importlib.resources import files
 from json import loads
-from platform import machine
 from tomllib import loads as load_toml
 from typing import TYPE_CHECKING, Final, Literal
 
@@ -28,18 +27,17 @@ __all__ = [
     "UnsupportedGlueVersionError",
     "UnsupportedWorkerArchError",
     "WorkerArch",
-    "detect_host_worker_arch",
     "load_pyproject",
     "resolve_worker_arch",
 ]
 
 WorkerArch = Literal["x86_64", "arm64"]
 
-DOCKER_PLATFORM: Final[dict[WorkerArch, str]] = {
+DOCKER_PLATFORM: Final[Mapping[WorkerArch, str]] = {
     "x86_64": "linux/amd64",
     "arm64": "linux/arm64",
 }
-WHEEL_ARCH: Final[dict[WorkerArch, str]] = {
+WHEEL_ARCH: Final[Mapping[WorkerArch, str]] = {
     "x86_64": "x86_64",
     "arm64": "aarch64",
 }
@@ -96,46 +94,6 @@ class UnsupportedWorkerArchError(Exception):
             f"Glue {glue_version} (supported: {supported})"
         )
         super().__init__(msg)
-
-
-# --- Architecture helpers ---
-
-
-def detect_host_worker_arch() -> WorkerArch | None:
-    """Return the host CPU architecture as a ``WorkerArch``, or ``None``."""
-    normalized = machine().lower()
-    if normalized in {"x86_64", "amd64"}:
-        return "x86_64"
-    if normalized in {"arm64", "aarch64"}:
-        return "arm64"
-    return None
-
-
-def resolve_worker_arch(
-    runtime: GlueRuntimeMetadata,
-    requested: WorkerArch | None,
-) -> WorkerArch:
-    """Resolve and validate ``requested`` against ``runtime``.
-
-    Args:
-        runtime: Bundled Glue runtime metadata.
-        requested: Explicit ``worker_arch``, or ``None`` for release default.
-
-    Returns:
-        Validated ``WorkerArch``.
-
-    Raises:
-        UnsupportedWorkerArchError: ``arch`` is not supported by ``runtime``.
-
-    """
-    arch = runtime.default_worker_arch if requested is None else requested
-    if arch not in runtime.supported_worker_arches:
-        raise UnsupportedWorkerArchError(
-            runtime.glue_version,
-            arch,
-            runtime.supported_worker_arches,
-        )
-    return arch
 
 
 # --- Data ---
@@ -212,6 +170,37 @@ class GlueJobProject:
     def gluewheels_zip_filename(self) -> str:
         """File name ``{name}-{version}.gluewheels.zip``."""
         return f"{self.name}-{self.version}.gluewheels.zip"
+
+
+# --- Architecture helpers ---
+
+
+def resolve_worker_arch(
+    runtime: GlueRuntimeMetadata,
+    requested: WorkerArch | None,
+) -> WorkerArch:
+    """Resolve and validate ``requested`` against ``runtime``.
+
+    Args:
+        runtime: Bundled Glue runtime metadata.
+        requested: Explicit ``worker_arch``, or ``None`` for release default.
+
+    Returns:
+        Validated ``WorkerArch``.
+
+    Raises:
+        UnsupportedWorkerArchError: The resolved architecture is not supported
+            by ``runtime``.
+
+    """
+    arch = runtime.default_worker_arch if requested is None else requested
+    if arch not in runtime.supported_worker_arches:
+        raise UnsupportedWorkerArchError(
+            runtime.glue_version,
+            arch,
+            runtime.supported_worker_arches,
+        )
+    return arch
 
 
 # --- Pydantic schema (private) ---

@@ -384,6 +384,9 @@ def _bundle_host_wheels(
             )
 
 
+# --- Gluewheels packaging ---
+
+
 def _write_gluewheels_zip(
     job: GlueJobProject,
     policy: GlueImagePinPolicy,

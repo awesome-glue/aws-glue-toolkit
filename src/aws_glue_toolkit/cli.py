@@ -4,8 +4,9 @@ Commands:
 
 - ``build`` — ``--mode host`` (default) or ``container``, optional
   ``--worker-arch x86_64|arm64`` (defaults to ``pyproject.toml``)
-- ``run`` / ``test`` — optional ``--worker-arch x86_64|arm64`` (defaults to
-  host native architecture)
+- ``run`` / ``test`` — optional ``--worker-arch x86_64|arm64`` (omits
+  ``--platform`` when unset: uses host native, or cached local tag on classic
+  Docker image stores)
 
 Example::
 
@@ -23,6 +24,7 @@ from __future__ import annotations
 import sys
 from enum import IntEnum
 from pathlib import Path
+from platform import machine
 from tomllib import TOMLDecodeError
 from typing import TYPE_CHECKING, Annotated, Literal, TypeVar
 
@@ -38,7 +40,6 @@ from aws_glue_toolkit.config import (
     UnsupportedGlueVersionError,
     UnsupportedWorkerArchError,
     WorkerArch,  # noqa: TC001  # CLI coercion needs runtime type
-    detect_host_worker_arch,
     load_pyproject,
     resolve_worker_arch,
 )
@@ -80,7 +81,7 @@ class GtkExitCode(IntEnum):
     """Process exit codes returned by ``gtk`` subcommands on failure.
 
     Values follow BSD ``sysexits.h`` (64-78): ``0`` is success, ``1`` is
-    reserved for unhandled failures.
+    reserved for unhandled, CLI parse, or child failures.
     """
 
     DATAERR = 65  # pip or dependency failure (build, run, test)
@@ -121,9 +122,22 @@ _BUILD_ERROR_RULES: tuple[_ErrorRule, ...] = (
 )
 
 
+# --- Diagnostics ---
+
+
+def _detect_host_worker_arch() -> WorkerArch | None:
+    """Return the host CPU architecture as a ``WorkerArch``, or ``None``."""
+    normalized = machine().lower()
+    if normalized in {"x86_64", "amd64"}:
+        return "x86_64"
+    if normalized in {"arm64", "aarch64"}:
+        return "arm64"
+    return None
+
+
 def _format_cross_arch_hint(target_arch: WorkerArch) -> str | None:
     """Return a cross-arch Docker hint when host differs from target."""
-    host_arch = detect_host_worker_arch()
+    host_arch = _detect_host_worker_arch()
     if host_arch is None or host_arch == target_arch:
         return None
     docker_platform = DOCKER_PLATFORM[target_arch]
@@ -137,7 +151,7 @@ def _format_cross_arch_hint(target_arch: WorkerArch) -> str | None:
 
 def _emit_mismatch_notice(project_worker_arch: WorkerArch) -> None:
     """Warn on stderr when no arch is passed on a mismatched host."""
-    host_arch = detect_host_worker_arch()
+    host_arch = _detect_host_worker_arch()
     if host_arch is not None and host_arch != project_worker_arch:
         msg = (
             f"Note: no --worker-arch passed (host is {host_arch}, "
@@ -145,6 +159,9 @@ def _emit_mismatch_notice(project_worker_arch: WorkerArch) -> None:
             f"pass --worker-arch {project_worker_arch} for worker parity.\n"
         )
         _ = sys.stderr.write(msg)
+
+
+# --- Command runners ---
 
 
 def _call_with_error_handling(
@@ -204,6 +221,11 @@ def _run_container_command(
     )
 
 
+# --- Commands ---
+
+_DEFAULT_JOB_DIR: DirectoryPath = Path()
+
+
 def _invoke_build(
     job: GlueJobProject,
     *,
@@ -214,11 +236,6 @@ def _invoke_build(
     project_dir = build_job(job, mode=mode, target_arch=target_arch)
     _ = sys.stdout.write(f"Wrote {target_arch} zip files to {project_dir}.\n")
     return 0
-
-
-# --- Commands ---
-
-_DEFAULT_JOB_DIR: DirectoryPath = Path()
 
 
 @app.command

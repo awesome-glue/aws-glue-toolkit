@@ -324,8 +324,9 @@ def run(
     Args:
         job: Resolved job configuration from ``load_pyproject``.
         *job_args: Extra CLI tokens forwarded to the job script.
-        worker_arch: Validated Glue worker CPU architecture, or ``None`` for
-            host native.
+        worker_arch: Validated Glue worker CPU architecture, or ``None`` to
+            omit ``--platform`` (uses host native, or the cached local tag on
+            classic Docker image stores).
 
     Returns:
         Exit code returned by the container process (including signals
@@ -373,8 +374,9 @@ def run_tests(
     Args:
         job: Resolved job configuration from ``load_pyproject``.
         *pytest_args: Extra CLI tokens forwarded to ``pytest``.
-        worker_arch: Validated Glue worker CPU architecture, or ``None`` for
-            host native.
+        worker_arch: Validated Glue worker CPU architecture, or ``None`` to
+            omit ``--platform`` (uses host native, or the cached local tag on
+            classic Docker image stores).
 
     Returns:
         Exit code returned by the container process (including signals
