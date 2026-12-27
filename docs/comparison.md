@@ -12,7 +12,7 @@ How `gtk` compares with common AWS Glue workflows — where each option fits bes
 | Preinstalled Glue packages | Manual | Runtime-managed | Constrained & omitted automatically |
 | Local `file:` libraries | Custom copy or mount scripts | Manual S3 upload | Copied without modifying host folders |
 | Private PyPI (`pip.conf`) | Manual container setup | Separate network config | Filtered copy (host-local keys stripped) |
-| Worker-arch parity & wheel checks | Manual `--platform` flags | Cloud-only | Tag check; `--mode container` & `--platform worker` |
+| Worker-arch parity & wheel checks | Manual `--platform` flags | Cloud-only | Tag check; `--mode container` & `--worker-arch` |
 | Live AWS / IAM / S3 access | Manual (`-v ~/.aws`) | Built in | Not supported |
 | Compute cost | Local | Billed per DPU-minute | Local |
 

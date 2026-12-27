@@ -16,20 +16,22 @@ dependencies = [
 
 [tool.aws-glue-toolkit]
 glue_version = "6.0" # (3)!
-source = "src" # (4)!
-script = "__main__.py" # (5)!
+worker_arch = "arm64" # (4)!
+source = "src" # (5)!
+script = "__main__.py" # (6)!
 tests = "tests"
 dependencies = [
-  "shared-utils @ file:../libs/shared-utils", # (6)!
+  "shared-utils @ file:../libs/shared-utils", # (7)!
 ]
 ```
 
 1. Prefix for both output zips (`orders-etl-0.2.0.*.zip`) and default `--JOB_NAME` during `gtk run`.
 2. Direct dependencies override Glue's constraints; matching wheels are omitted from `gluewheels.zip` during `gtk build`.
 3. Target AWS Glue 5.0+ runtime (see [Glue Runtimes](runtimes.md)).
-4. `gtk build` packs every `.py` file under `source` except `script` into `.dependencies.zip`, and `gtk test` puts `source` on `PYTHONPATH`.
-5. Entry script path relative to `source` (nested paths like `"jobs/orders.py"` work too).
-6. Relative `file:` paths resolve from the job root and are copied into Docker without modifying host folders.
+4. Optional target Glue worker CPU architecture (`"x86_64"` or `"arm64"`); defaults to `"x86_64"` on Glue `5.0`, `5.1`, and `6.0`. Glue `6.0` supports both (`arm64` corresponds to `.GRAVITON` workers); Glue `5.0` and `5.1` support `"x86_64"` only.
+5. `gtk build` packs every `.py` file under `source` except `script` into `.dependencies.zip`, and `gtk test` puts `source` on `PYTHONPATH`.
+6. Entry script path relative to `source` (nested paths like `"jobs/orders.py"` work too).
+7. Relative `file:` paths resolve from the job root and are copied into Docker without modifying host folders.
 
 See [`pyproject.toml` Schema](schema.md) for defaults, ignored tables, and validation rules.
 

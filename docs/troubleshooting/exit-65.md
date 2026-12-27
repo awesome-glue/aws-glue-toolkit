@@ -5,12 +5,12 @@ Dependency resolution, `pip.conf` parsing, wheel portability checks, or containe
 ## Incompatible wheel platform tag
 
 ```text
-wheel foo-1.2.3-cp313-cp313-macosx_14_0_arm64.whl has platform tag(s) macosx_14_0_arm64; expected 'any' or 'manylinux2014_x86_64' for --mode host
+wheel foo-1.2.3-cp313-cp313-macosx_14_0_arm64.whl has platform tag(s) macosx_14_0_arm64; expected 'any' or manylinux '*_x86_64' (glibc <= 2.34) for worker_arch='x86_64' in --mode host
 ```
 
-**Why:** During `gtk build --mode host`, `pip` built a wheel locally for your host OS/CPU (either via sdist fallback or a direct `file:`/`git+` dependency).
+**Why:** During `gtk build --mode host`, `pip` built a wheel locally for your host OS/CPU (either via sdist fallback or a direct `file:`/`git+` dependency), or fetched a wheel with a `glibc` version above the target Glue release's ceiling.
 
-**Fix:** Run `gtk build . --mode container` to compile the wheel inside the AWS Glue `linux/amd64` image.
+**Fix:** Run `gtk build . --mode container` (add `--worker-arch x86_64` or `--worker-arch arm64` if overriding `pyproject.toml`) to compile the wheel inside the target AWS Glue image.
 
 ## Container dependency install failure
 

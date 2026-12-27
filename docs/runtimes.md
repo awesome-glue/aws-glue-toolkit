@@ -12,11 +12,13 @@ Bundled AWS Glue 5.0+ release metadata used by `gtk` for Docker images, wheel pl
 
 ## Docker images & platforms
 
-| Glue | Docker image | Wheel platform | Worker arch |
-| --- | --- | --- | --- |
-| **6.0** | `public.ecr.aws/glue/aws-glue-libs:6.0` | `manylinux2014_x86_64` | `linux/amd64` |
-| **5.1** | `public.ecr.aws/glue/aws-glue-libs:5.1` | `manylinux2014_x86_64` | `linux/amd64` |
-| **5.0** | `public.ecr.aws/glue/aws-glue-libs:5` | `manylinux2014_x86_64` | `linux/amd64` |
+| Glue | Docker image (multi-arch) | Default arch | Supported arches | `glibc` | Compatible wheel tags (`manylinux`, `glibc <= 2.34`) |
+| --- | --- | --- | --- | --- | --- |
+| **6.0** | `public.ecr.aws/glue/aws-glue-libs:6.0` | `x86_64` | `x86_64`, `arm64` | `2.34` | `x86_64`: `manylinux_2_34_x86_64` through `manylinux_2_17_x86_64`, `manylinux2014_x86_64`, `manylinux2010_x86_64`, `manylinux1_x86_64`<br>`arm64`: `manylinux_2_34_aarch64` through `manylinux_2_17_aarch64`, `manylinux2014_aarch64` |
+| **5.1** | `public.ecr.aws/glue/aws-glue-libs:5.1` | `x86_64` | `x86_64` | `2.34` | `manylinux_2_34_x86_64` through `manylinux_2_17_x86_64`, `manylinux2014_x86_64`, `manylinux2010_x86_64`, `manylinux1_x86_64` |
+| **5.0** | `public.ecr.aws/glue/aws-glue-libs:5` | `x86_64` | `x86_64` | `2.34` | `manylinux_2_34_x86_64` through `manylinux_2_17_x86_64`, `manylinux2014_x86_64`, `manylinux2010_x86_64`, `manylinux1_x86_64` |
+
+`x86_64` maps to Docker `linux/amd64` and wheel arch `x86_64`; `arm64` (Glue `.GRAVITON` workers) maps to Docker `linux/arm64` and wheel arch `aarch64`.
 
 ## Preinstalled Python packages
 

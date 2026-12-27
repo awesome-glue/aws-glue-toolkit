@@ -35,14 +35,18 @@ gtk run . --INPUT_PATH s3://example-bucket/raw/ --ENV staging
 gtk run . --JOB_NAME custom-job-run --DRY_RUN true
 ```
 
-## `--platform`: `native` vs `worker`
+## `--worker-arch`: host native vs Glue worker architecture
 
-| Platform | Container arch | Best for |
+| Invocation | Container arch | Best for |
 | --- | --- | --- |
-| `native` *(default)* | Host architecture (multi-arch image) | Everyday iteration on Apple Silicon or x86_64 |
-| `worker` | `linux/amd64` | Reproducing AWS Glue worker architecture |
+| *(omitted — default)* | Host native architecture (multi-arch image) | Fast everyday iteration without QEMU |
+| `--worker-arch x86_64` | `linux/amd64` | Verifying standard `x86_64` Glue workers |
+| `--worker-arch arm64` | `linux/arm64` | Verifying Glue `6.0` `.GRAVITON` workers |
 
-On ARM machines (such as Apple Silicon), `--platform worker` requires QEMU emulation or an `amd64` host.
+- When `--worker-arch` is omitted and your host architecture differs from `tool.aws-glue-toolkit.worker_arch` in `pyproject.toml`, `gtk` prints a one-line `Note:` to `stderr` before launching Docker reminding you to pass `--worker-arch <arch>` for worker parity.
+- Cross-architecture runs require QEMU emulation (or Rosetta on Apple Silicon for `linux/amd64`) or a matching host, and fail with exit code `69` if emulation is unavailable (no fallback to native).
+- In CI, pass `--worker-arch x86_64` or `--worker-arch arm64` explicitly to match `pyproject.toml` (changing `worker_arch` in `pyproject.toml` on Glue `6.0` does not fail a stale `--worker-arch` CI command).
+- On Docker engines using the classic image store (containerd image store disabled), pulling another architecture for the same multi-arch tag (such as `public.ecr.aws/glue/aws-glue-libs:6.0`) overwrites the local tag reference. Omitting `--platform` then reuses that cached wrong-arch image under QEMU (emitting Docker's platform-mismatch warning) instead of re-pulling native; run `docker pull --platform linux/<arch> <image>` to restore your native architecture. With containerd enabled, keeping both architectures roughly doubles image disk usage.
 
 ## Container paths in logs
 

@@ -62,6 +62,7 @@ Each job is a directory containing `pyproject.toml`. `gtk` reads the `[project]`
 | `tool.aws-glue-toolkit.source` | yes | — | Source directory, relative to the job root |
 | `tool.aws-glue-toolkit.script` | yes | — | Entry script, relative to `source` |
 | `tool.aws-glue-toolkit.tests` | no | `tests` | Test directory, relative to the job root |
+| `tool.aws-glue-toolkit.worker_arch` | no | release default | Target Glue worker CPU architecture (`"x86_64"` or `"arm64"`; `"x86_64"` for `5.0`/`5.1`/`6.0`, `"arm64"` supported on `6.0`) |
 | `tool.aws-glue-toolkit.dependencies` | no | `[]` | Extra PEP 508 strings merged after `project.dependencies`; recommended for relative `file:` paths (supports `#subdirectory=`; local directories are staged into the container without modifying host source trees) |
 
 ## Commands
@@ -70,9 +71,9 @@ Each job is a directory containing `pyproject.toml`. `gtk` reads the `[project]`
 
 | Command | Usage |
 | --- | --- |
-| build | `gtk build [JOB-DIR] [--mode host\|container]` |
-| run | `gtk run [JOB-DIR] [--platform native\|worker] [args...]` |
-| test | `gtk test [JOB-DIR] [--platform native\|worker] [pytest args...]` |
+| build | `gtk build [JOB-DIR] [--mode host\|container] [--worker-arch x86_64\|arm64]` |
+| run | `gtk run [JOB-DIR] [--worker-arch x86_64\|arm64] [args...]` |
+| test | `gtk test [JOB-DIR] [--worker-arch x86_64\|arm64] [pytest args...]` |
 
 Run `gtk COMMAND --help` for flags and behavior (for example `gtk build --help`).
 
@@ -85,7 +86,7 @@ Use `gtk build` to verify dependencies against Glue runtime pins. It writes two 
 | File | Glue parameter | Contents |
 | --- | --- | --- |
 | `{name}-{version}.dependencies.zip` | `--extra-py-files` | `.py` files under `source`, except the entry script |
-| `{name}-{version}.gluewheels.zip` | `--additional-python-modules` (Glue 5.0+) | `wheels/requirements.txt` and `*.whl` ([AWS Glue docs](https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-python-libraries.html)) |
+| `{name}-{version}.gluewheels.zip` | `--additional-python-modules` (Glue 5.0+) | `wheels/requirements.txt` and `*.whl` ([AWS Glue docs](https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-python-libraries.html)); filename stays unchanged across architectures |
 
 ## Exit codes
 

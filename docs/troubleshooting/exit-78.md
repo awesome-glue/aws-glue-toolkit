@@ -12,6 +12,16 @@ unsupported glue version: '4.0'
 
 **Fix:** Use a bundled AWS Glue 5.0+ release listed in [Glue Runtimes](../runtimes.md).
 
+## Unsupported `worker_arch`
+
+```text
+unsupported worker_arch 'arm64' for Glue 5.1 (supported: x86_64)
+```
+
+**Why:** `tool.aws-glue-toolkit.worker_arch` or `--worker-arch` is valid (`"x86_64"` or `"arm64"`) but not supported by the selected `glue_version`.
+
+**Fix:** Use `"x86_64"` on Glue `5.0` and `5.1`, or switch `glue_version` to `"6.0"` for `"arm64"` (Graviton) workers. (Invalid strings passed to `--worker-arch` on the CLI, such as `amd64`, are rejected by `cyclopts` with exit code `1`.)
+
 ## Editable install rejected
 
 ```text

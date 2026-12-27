@@ -13,31 +13,41 @@ Pick where `pip` resolves and builds wheels:
     1. Rewrites any `file:` paths to absolute host `file://` URIs.
     2. Builds wheels for direct path or Git dependencies.
     3. Resolves transitive dependencies with Glue constraints.
-    4. Downloads binary wheels matching Glue's wheel platform (for example `manylinux2014_x86_64`) and Python version.
+    4. Downloads binary wheels matching the target `worker_arch` (`x86_64` or `aarch64`), all compatible `manylinux` tags up to the release's `glibc` (`2.34` — contiguous `manylinux_2_34_*` down to `manylinux_2_17_*`, plus `manylinux2014_*`, and `manylinux2010_x86_64`/`manylinux1_x86_64` on `x86_64`), and the target Python version.
     5. Falls back to downloading the sdist and building a wheel locally if no matching binary wheel exists.
 
-    **Use when:** your dependencies are pure Python or already publish `manylinux2014_x86_64` wheels, and you want fast local or CI builds.
+    **Use when:** your dependencies are pure Python or already publish compatible `manylinux` wheels for the target architecture, and you want fast local or CI builds.
+
+    !!! note "Host environment markers"
+        In `--mode host`, dependency resolution (`pip install --dry-run --report`) still evaluates PEP 508 environment markers (`sys_platform`, `platform_machine`, `python_version`) on the host. Use `--mode container` when a dependency graph depends on target OS, CPU architecture, or Python version, or when an sdist compiles optional C extensions.
 
 === "--mode container"
 
-    Runs `python3 -m pip wheel` inside the official AWS Glue `linux/amd64` Docker image:
+    Runs `python3 -m pip wheel` inside the official AWS Glue Docker image matching `--worker-arch` (or `pyproject.toml`'s `worker_arch`):
 
     1. Snapshots your host `pip.conf` and stages local `file:` dependencies.
-    2. Launches the target Glue image with `--platform linux/amd64` and a writable staging directory (see [Container paths in logs](test-and-run.md#container-paths-in-logs)).
+    2. Launches the target Glue image with `--platform linux/amd64` (`x86_64`) or `--platform linux/arm64` (`arm64`) and a writable staging directory (see [Container paths in logs](test-and-run.md#container-paths-in-logs)).
     3. Compiles wheels with the container's own Python, glibc, and toolchain.
 
-    **Use when:** a dependency has C/Rust extensions without a prebuilt `manylinux2014_x86_64` wheel on PyPI, or you need exact Glue ABI parity. On ARM machines (such as Apple Silicon), this requires QEMU emulation or an `amd64` host.
+    **Use when:** a dependency has C/Rust extensions without a compatible prebuilt `manylinux` wheel, or you need Glue image OS/ABI parity. Cross-architecture builds (for example `arm64` on an `x86_64` host, or `x86_64` on Apple Silicon) require QEMU emulation (or Rosetta on Apple Silicon for `linux/amd64`) or a matching host. On Apple Silicon targeting Glue `6.0` `arm64`, the container runs natively without QEMU (host `pip wheel` still produces `macosx_*_arm64` wheels, not Linux `aarch64`).
+
+## Target architecture (`--worker-arch`)
+
+`gtk build` resolves the target architecture from `--worker-arch x86_64|arm64`, falling back to `tool.aws-glue-toolkit.worker_arch` in `pyproject.toml` (and then the Glue release default: `"x86_64"` for `5.0`, `5.1`, and `6.0`). Passing `arm64` for Glue `5.0` or `5.1` exits with code `78`.
+
+!!! warning "Overwriting `.gluewheels.zip` when building both architectures"
+    Output filenames stay `{name}-{version}.gluewheels.zip` without an architecture suffix. If you build both `x86_64` and `arm64` in the same directory, move or rename the first archive before running the second build.
 
 ## Wheel portability checks
 
-Before omitting Glue-pinned packages or creating `gluewheels.zip`, `gtk` checks every wheel's platform tag so you do not accidentally upload a macOS or ARM binary to AWS Glue:
+Before omitting Glue-pinned packages or creating `gluewheels.zip`, `gtk` checks every wheel's platform tag against the target `worker_arch` and `glibc` cap (`<= 2.34` on Glue `5.0`, `5.1`, and `6.0`):
 
 | Build mode | Allowed wheel platform tags |
 | --- | --- |
-| `--mode host` | `any`, or Glue's exact wheel platform (e.g. `manylinux2014_x86_64`) |
-| `--mode container` | `any`, Glue's wheel platform, `linux_<arch>`, or any `manylinux*_<arch>` for the worker architecture |
+| `--mode host` | `any`, or compatible `manylinux` tags for the target wheel arch (`x86_64` or `aarch64`) with `glibc <= 2.34` (including `manylinux2014_*`, and `manylinux2010_x86_64`/`manylinux1_x86_64` on `x86_64`) |
+| `--mode container` | `any`, `linux_<wheel_arch>`, or compatible `manylinux` tags for the target wheel arch with `glibc <= 2.34` |
 
-If a wheel fails this check (for instance, a macOS or ARM wheel built on the host), `gtk build` stops with exit code `65` and names the wheel. Re-run with `gtk build . --mode container` to compile it for Glue workers.
+If a wheel fails this check (for example, a macOS wheel, a host-built `linux_<arch>` wheel in `--mode host`, a wrong-architecture wheel, or a wheel built against a newer `glibc`), `gtk build` stops with exit code `65` and names the wheel. Re-run with `gtk build . --mode container` (and `--worker-arch` if overriding `pyproject.toml`) to compile it inside the target Glue image.
 
 ## Output archives
 

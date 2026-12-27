@@ -18,6 +18,7 @@ This page lists every field `gtk` reads from `pyproject.toml`. For an annotated 
 | `source` | `string` | *(required)* | Source directory, relative to the job root |
 | `script` | `string` | *(required)* | Entry script path, relative to `source` |
 | `tests` | `string` | `"tests"` | Test directory, relative to the job root |
+| `worker_arch` | `"x86_64" \| "arm64"` | Release default (`"x86_64"` for `5.0`/`5.1`/`6.0`) | Target Glue worker CPU architecture (`"arm64"` supported on Glue `6.0`) |
 | `dependencies` | `list[string]` | `[]` | Extra PEP 508 strings appended after `project.dependencies` |
 
 ## Ignored tables and keys
@@ -32,6 +33,7 @@ Before running a command, `gtk` confirms that:
 - TOML parses cleanly and required fields match the types above *(exit `78`)*.
 - `source` exists as a directory and `script` exists as a file under it *(exit `78`)*.
 - `glue_version` matches a bundled Glue release *(exit `78`)*.
+- `worker_arch` (when set or passed via `--worker-arch`) is supported by `glue_version` *(exit `78`)*.
 - `tests` exists as a directory *(checked on `gtk test` only; exit `78`)*.
 - Dependency entries are valid PEP 508 specs with no editable installs, existing `file:` paths, and valid `#subdirectory=` values *(exit `78`)*.
 
