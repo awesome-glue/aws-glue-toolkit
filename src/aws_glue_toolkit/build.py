@@ -17,6 +17,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from packaging.utils import canonicalize_name, parse_wheel_filename
 
+from aws_glue_toolkit.config import resolve_worker_arch, wheel_arch_for
 from aws_glue_toolkit.dependencies import (
     PipError,
     glue_image_pin_policy,
@@ -31,7 +32,11 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
     from pathlib import Path
 
-    from aws_glue_toolkit.config import GlueJobProject, GlueRuntimeMetadata
+    from aws_glue_toolkit.config import (
+        GlueJobProject,
+        GlueRuntimeMetadata,
+        WorkerArch,
+    )
     from aws_glue_toolkit.dependencies import GlueImagePinPolicy
 
 __all__ = ["build"]
@@ -40,60 +45,108 @@ __all__ = ["build"]
 # --- Pure helpers ---
 
 
-_MANYLINUX_LEGACY_PREFIXES = (
-    "manylinux1_",
-    "manylinux2010_",
-    "manylinux2014_",
-)
-_MANYLINUX_PER_GLIBC_RE = re_compile(r"^manylinux_\d+_\d+_(.+)$")
+_MANYLINUX_PER_GLIBC_RE = re_compile(r"^manylinux_(\d+)_(\d+)_(.+)$")
+_GLIBC_PARTS = 2
+_MANYLINUX_GLIBC_MAJOR = 2
+_MIN_MANYLINUX_2014: tuple[int, int] = (2, 17)
+_MIN_MANYLINUX_2010: tuple[int, int] = (2, 12)
+_MIN_MANYLINUX_1: tuple[int, int] = (2, 5)
 
 
-def _platform_arch(pip_platform: str) -> str:
-    """Extract the CPU architecture suffix from a ``manylinux*`` tag.
-
-    Args:
-        pip_platform: Target ``manylinux*`` wheel platform tag.
-
-    Returns:
-        Architecture suffix (e.g. ``"x86_64"``), or ``pip_platform`` if
-        unrecognized.
-
-    """
-    for prefix in _MANYLINUX_LEGACY_PREFIXES:
-        if pip_platform.startswith(prefix):
-            return pip_platform.removeprefix(prefix)
-    match = _MANYLINUX_PER_GLIBC_RE.match(pip_platform)
-    return match.group(1) if match else pip_platform
-
-
-def _is_container_platform_portable(platform: str, pip_platform: str) -> bool:
-    """Return whether ``platform`` matches a worker-container wheel.
+def _parse_glibc(glibc: str) -> tuple[int, int]:
+    """Parse a ``major.minor`` glibc string into an integer tuple.
 
     Args:
-        platform: Platform tag parsed from a built wheel filename.
-        pip_platform: Target worker ``manylinux*`` platform tag.
+        glibc: glibc version string such as ``"2.34"``.
 
     Returns:
-        ``True`` for ``"any"``, ``pip_platform``, ``linux_<arch>``, or
-        compatible ``manylinux*_<arch>`` tags.
+        ``(major, minor)`` integer pair.
+
+    Raises:
+        ValueError: ``glibc`` is not a ``major.minor`` digit string.
 
     """
-    if platform in {"any", pip_platform}:
-        return True
-    arch = _platform_arch(pip_platform)
-    if platform == f"linux_{arch}":
-        return True
-    if any(
-        platform == f"{prefix}{arch}" for prefix in _MANYLINUX_LEGACY_PREFIXES
+    parts = glibc.split(".")
+    if len(parts) != _GLIBC_PARTS or not all(p.isdigit() for p in parts):
+        msg = f"invalid glibc version: {glibc!r}"
+        raise ValueError(msg)
+    return int(parts[0]), int(parts[1])
+
+
+def _compatible_pip_platforms(
+    wheel_arch: str,
+    max_glibc: tuple[int, int],
+) -> tuple[str, ...]:
+    """Return ordered ``pip --platform`` tags up to ``max_glibc``.
+
+    Args:
+        wheel_arch: PEP 600 architecture tag (``"x86_64"`` or ``"aarch64"``).
+        max_glibc: Maximum target ``(major, minor)`` glibc version.
+
+    Returns:
+        Contiguous ``manylinux_2_*`` tags down to ``2_17``, plus legacy
+        aliases compatible with ``wheel_arch`` and ``max_glibc``.
+
+    Raises:
+        ValueError: ``max_glibc`` is older than ``manylinux2014`` (``2.17``)
+            or has an unsupported major version.
+
+    """
+    if max_glibc[0] != _MANYLINUX_GLIBC_MAJOR or (
+        max_glibc < _MIN_MANYLINUX_2014
+    ):
+        msg = f"unsupported max glibc for manylinux tags: {max_glibc!r}"
+        raise ValueError(msg)
+    tags = [
+        f"manylinux_2_{minor}_{wheel_arch}"
+        for minor in range(max_glibc[1], _MIN_MANYLINUX_2014[1] - 1, -1)
+    ]
+    tags.append(f"manylinux2014_{wheel_arch}")
+    if wheel_arch == "x86_64":
+        tags.extend(("manylinux2010_x86_64", "manylinux1_x86_64"))
+    return tuple(tags)
+
+
+def _is_manylinux_tag_portable(
+    platform: str,
+    wheel_arch: str,
+    max_glibc: tuple[int, int],
+) -> bool:
+    """Return whether ``platform`` is a compatible ``manylinux`` tag."""
+    legacy_mins: dict[str, tuple[int, int]] = {
+        f"manylinux2014_{wheel_arch}": _MIN_MANYLINUX_2014,
+    }
+    if wheel_arch == "x86_64":
+        legacy_mins["manylinux2010_x86_64"] = _MIN_MANYLINUX_2010
+        legacy_mins["manylinux1_x86_64"] = _MIN_MANYLINUX_1
+    if (min_glibc := legacy_mins.get(platform)) is not None:
+        return min_glibc <= max_glibc
+    match = _MANYLINUX_PER_GLIBC_RE.match(platform)
+    if match is None or match.group(3) != wheel_arch:
+        return False
+    tag_glibc = (int(match.group(1)), int(match.group(2)))
+    return tag_glibc <= max_glibc
+
+
+def _is_wheel_platform_portable(
+    platform: str,
+    wheel_arch: str,
+    max_glibc: tuple[int, int],
+    *,
+    container_mode: bool,
+) -> bool:
+    """Return whether ``platform`` satisfies the target wheel policy."""
+    if platform == "any" or (
+        container_mode and platform == f"linux_{wheel_arch}"
     ):
         return True
-    match = _MANYLINUX_PER_GLIBC_RE.match(platform)
-    return match is not None and match.group(1) == arch
+    return _is_manylinux_tag_portable(platform, wheel_arch, max_glibc)
 
 
 def _check_wheels_portable(
     destination: Path,
-    pip_platform: str,
+    runtime: GlueRuntimeMetadata,
+    target_arch: WorkerArch,
     *,
     container_mode: bool,
 ) -> None:
@@ -101,38 +154,44 @@ def _check_wheels_portable(
 
     Args:
         destination: Directory containing ``*.whl`` artifacts.
-        pip_platform: Target Glue worker wheel platform tag.
-        container_mode: Allow ``linux_<arch>`` and ``manylinux*_<arch>`` tags
-            produced inside the worker container when ``True``.
+        runtime: Target Glue runtime metadata providing ``glibc``.
+        target_arch: Target Glue worker CPU architecture.
+        container_mode: Allow ``linux_<wheel_arch>`` tags produced inside the
+            target Glue container when ``True``.
 
     Raises:
-        PipError: Any wheel has an incompatible platform tag.
+        PipError: Any wheel has no compatible platform tag.
 
     """
     mode = "container" if container_mode else "host"
-    arch = _platform_arch(pip_platform)
+    wheel_arch = wheel_arch_for(target_arch)
+    max_glibc = _parse_glibc(runtime.glibc)
     for wheel_path in sorted(destination.glob("*.whl")):
         _, _, _, tags = parse_wheel_filename(wheel_path.name)
         platforms = frozenset(tag.platform for tag in tags)
-        portable = (
-            any(
-                _is_container_platform_portable(platform, pip_platform)
-                for platform in platforms
+        portable = any(
+            _is_wheel_platform_portable(
+                platform,
+                wheel_arch,
+                max_glibc,
+                container_mode=container_mode,
             )
-            if container_mode
-            else ("any" in platforms or pip_platform in platforms)
+            for platform in platforms
         )
         if portable:
             continue
-        expected = (
-            f"'any', {pip_platform!r}, 'linux_{arch}', or manylinux '*_{arch}'"
+        prefix = (
+            f"'any', 'linux_{wheel_arch}', or "
             if container_mode
-            else f"'any' or {pip_platform!r}"
+            else "'any' or "
+        )
+        expected = (
+            f"{prefix}manylinux '*_{wheel_arch}' (glibc <= {runtime.glibc})"
         )
         msg = (
             f"wheel {wheel_path.name} has platform tag(s) "
-            f"{', '.join(sorted(platforms))}; "
-            f"expected {expected} for --mode {mode}"
+            f"{', '.join(sorted(platforms))}; expected {expected} "
+            f"for worker_arch={target_arch!r} in --mode {mode}"
         )
         raise PipError(msg)
 
@@ -302,10 +361,18 @@ def _download_or_build_wheel(
     destination: Path,
     pin: str,
     runtime: GlueRuntimeMetadata,
+    target_arch: WorkerArch,
 ) -> None:
     """Download a binary wheel for ``pin``, or build it from sdist."""
     pin_in = work / "pin.in"
     _ = pin_in.write_text(pin + "\n", encoding="utf-8")
+    platforms = _compatible_pip_platforms(
+        wheel_arch_for(target_arch),
+        _parse_glibc(runtime.glibc),
+    )
+    platform_flags = [
+        flag for tag in platforms for flag in ("--platform", tag)
+    ]
     try:
         _run_host_pip(
             [
@@ -317,8 +384,7 @@ def _download_or_build_wheel(
                 str(work / "constraints.txt"),
                 "--dest",
                 str(destination),
-                "--platform",
-                runtime.pip_platform,
+                *platform_flags,
                 "--python-version",
                 "".join(runtime.core_engines.python.split(".")),
                 "--only-binary=:all:",
@@ -336,6 +402,7 @@ def _bundle_host_wheels(
     job: GlueJobProject,
     policy: GlueImagePinPolicy,
     destination: Path,
+    target_arch: WorkerArch,
 ) -> None:
     """Resolve and bundle portable wheels using host pip."""
     specs = rewrite_dependencies_for_host(job.dependencies, job.project_dir)
@@ -343,54 +410,40 @@ def _bundle_host_wheels(
         _build_direct_url_wheels(work, destination, specs)
         report = _resolve_package_versions(work)
         for pin in _missing_wheel_pins(report, destination):
-            _download_or_build_wheel(work, destination, pin, job.runtime)
+            _download_or_build_wheel(
+                work,
+                destination,
+                pin,
+                job.runtime,
+                target_arch,
+            )
 
 
-# --- Public entry ---
-
-
-def build(
+def _write_gluewheels_zip(
     job: GlueJobProject,
+    policy: GlueImagePinPolicy,
+    target_arch: WorkerArch,
     *,
-    mode: Literal["host", "container"],
-) -> Path:
-    """Build dependencies and gluewheels zips under ``job.project_dir``.
-
-    Args:
-        job: Resolved job configuration from ``load_pyproject``.
-        mode: ``"host"`` uses local pip; ``"container"`` builds wheels in the
-            worker-arch Glue Docker image.
-
-    Returns:
-        ``job.project_dir``.
-
-    Raises:
-        OSError: Host zip I/O failed.
-        PipError: Wheel resolution or bundling failed.
-        RequirementPreparationError: A dependency spec could not be prepared.
-        DockerError: Docker is unavailable or failed in container mode.
-
-    """
-    _write_zip(
-        job.source_dir,
-        job.project_dir / job.dependencies_zip_filename,
-        pattern="*.py",
-        exclude={job.script},
-    )
-    policy = glue_image_pin_policy(job.runtime, job.dependencies)
-    container_mode = mode == "container"
+    container_mode: bool,
+) -> None:
+    """Bundle, validate, prune, and zip wheels into ``gluewheels.zip``."""
     destination = job.project_dir / job.gluewheels_zip_filename
     with container_temp_dir(
         container_writable=container_mode,
         subdir="wheels",
     ) as wheels_dir:
         if container_mode:
-            build_wheels_in_container(job, wheels_dir)
+            build_wheels_in_container(
+                job,
+                wheels_dir,
+                target_arch=target_arch,
+            )
         else:
-            _bundle_host_wheels(job, policy, wheels_dir)
+            _bundle_host_wheels(job, policy, wheels_dir, target_arch)
         _check_wheels_portable(
             wheels_dir,
-            job.runtime.pip_platform,
+            job.runtime,
+            target_arch,
             container_mode=container_mode,
         )
         kept = _omit_pinned_wheels(wheels_dir, policy.omit_pins)
@@ -402,4 +455,49 @@ def build(
             encoding="utf-8",
         )
         _write_zip(wheels_dir.parent, destination)
+
+
+# --- Public entry ---
+
+
+def build(
+    job: GlueJobProject,
+    *,
+    mode: Literal["host", "container"],
+    target_arch: WorkerArch,
+) -> Path:
+    """Build dependencies and gluewheels zips under ``job.project_dir``.
+
+    Args:
+        job: Resolved job configuration from ``load_pyproject``.
+        mode: ``"host"`` uses local pip; ``"container"`` builds wheels in the
+            target-architecture Glue Docker image.
+        target_arch: Target Glue worker CPU architecture.
+
+    Returns:
+        ``job.project_dir``.
+
+    Raises:
+        UnsupportedWorkerArchError: ``target_arch`` is not supported by
+            ``job.runtime``.
+        OSError: Host zip I/O failed.
+        PipError: Wheel resolution or bundling failed.
+        RequirementPreparationError: A dependency spec could not be prepared.
+        DockerError: Docker is unavailable or failed in container mode.
+
+    """
+    resolved_arch = resolve_worker_arch(job.runtime, target_arch)
+    _write_zip(
+        job.source_dir,
+        job.project_dir / job.dependencies_zip_filename,
+        pattern="*.py",
+        exclude={job.script},
+    )
+    policy = glue_image_pin_policy(job.runtime, job.dependencies)
+    _write_gluewheels_zip(
+        job,
+        policy,
+        resolved_arch,
+        container_mode=mode == "container",
+    )
     return job.project_dir

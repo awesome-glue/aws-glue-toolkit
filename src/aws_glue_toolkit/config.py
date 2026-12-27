@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from importlib.resources import files
-from json import loads
+from platform import machine
 from tomllib import loads as load_toml
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -23,11 +23,28 @@ __all__ = [
     "GlueJobProject",
     "GlueRuntimeMetadata",
     "UnsupportedGlueVersionError",
+    "UnsupportedWorkerArchError",
+    "WorkerArch",
+    "detect_host_worker_arch",
+    "docker_platform_for",
     "load_pyproject",
+    "resolve_worker_arch",
+    "wheel_arch_for",
 ]
+
+WorkerArch = Literal["x86_64", "arm64"]
 
 _DEFAULT_PACKAGE_VERSION: Final[str] = "0.0.0"
 _DEFAULT_TESTS_DIR: Final[str] = "tests"
+_GLIBC_PATTERN: Final[str] = r"^\d+\.\d+$"
+_ARCH_WHEEL_MAP: Final[dict[WorkerArch, str]] = {
+    "x86_64": "x86_64",
+    "arm64": "aarch64",
+}
+_ARCH_DOCKER_MAP: Final[dict[WorkerArch, str]] = {
+    "x86_64": "linux/amd64",
+    "arm64": "linux/arm64",
+}
 
 # --- Errors ---
 
@@ -46,6 +63,88 @@ class UnsupportedGlueVersionError(Exception):
         """Store the unsupported ``glue_version``."""
         self.glue_version = glue_version
         super().__init__(f"unsupported glue version: {glue_version!r}")
+
+
+class UnsupportedWorkerArchError(Exception):
+    """Raised when ``worker_arch`` is unsupported for a Glue release.
+
+    Attributes:
+        glue_version: Target Glue version string.
+        worker_arch: Requested worker architecture string.
+        supported_worker_arches: Valid architectures for ``glue_version``.
+
+    """
+
+    glue_version: str
+    worker_arch: str
+    supported_worker_arches: tuple[WorkerArch, ...]
+
+    def __init__(
+        self,
+        glue_version: str,
+        worker_arch: str,
+        supported_worker_arches: tuple[WorkerArch, ...],
+    ) -> None:
+        """Store unsupported architecture details."""
+        self.glue_version = glue_version
+        self.worker_arch = worker_arch
+        self.supported_worker_arches = supported_worker_arches
+        supported = ", ".join(supported_worker_arches)
+        msg = (
+            f"unsupported worker_arch {worker_arch!r} for "
+            f"Glue {glue_version} (supported: {supported})"
+        )
+        super().__init__(msg)
+
+
+# --- Architecture helpers ---
+
+
+def wheel_arch_for(arch: WorkerArch) -> str:
+    """Return the PEP 600 wheel architecture tag for ``arch``."""
+    return _ARCH_WHEEL_MAP[arch]
+
+
+def docker_platform_for(arch: WorkerArch) -> str:
+    """Return the Docker ``--platform`` value for ``arch``."""
+    return _ARCH_DOCKER_MAP[arch]
+
+
+def detect_host_worker_arch() -> WorkerArch | None:
+    """Return the host CPU architecture as a ``WorkerArch``, or ``None``."""
+    normalized = machine().lower()
+    if normalized in {"x86_64", "amd64"}:
+        return "x86_64"
+    if normalized in {"arm64", "aarch64"}:
+        return "arm64"
+    return None
+
+
+def resolve_worker_arch(
+    runtime: GlueRuntimeMetadata,
+    requested: WorkerArch | None,
+) -> WorkerArch:
+    """Resolve and validate ``requested`` against ``runtime``.
+
+    Args:
+        runtime: Bundled Glue runtime metadata.
+        requested: Explicit ``worker_arch``, or ``None`` for release default.
+
+    Returns:
+        Validated ``WorkerArch``.
+
+    Raises:
+        UnsupportedWorkerArchError: ``arch`` is not supported by ``runtime``.
+
+    """
+    arch = runtime.default_worker_arch if requested is None else requested
+    if arch not in runtime.supported_worker_arches:
+        raise UnsupportedWorkerArchError(
+            runtime.glue_version,
+            arch,
+            runtime.supported_worker_arches,
+        )
+    return arch
 
 
 # --- Data ---
@@ -67,8 +166,9 @@ class GlueRuntimeMetadata:
     Attributes:
         glue_version: Glue version string (e.g. ``"5.1"``).
         core_engines: Spark, Python, and Scala versions.
-        pip_platform: ``pip --platform`` tag for Glue workers.
-        worker_docker_platform: Docker ``--platform`` for Glue job workers.
+        default_worker_arch: Default Glue worker architecture.
+        supported_worker_arches: Architectures supported by this release.
+        glibc: Target OS ``glibc`` version (``major.minor``).
         python_packages: Preinstalled package name -> version pins.
         docker_image: Official AWS Glue local Docker image reference.
 
@@ -76,8 +176,9 @@ class GlueRuntimeMetadata:
 
     glue_version: str
     core_engines: GlueCoreEngines
-    pip_platform: str
-    worker_docker_platform: str
+    default_worker_arch: WorkerArch
+    supported_worker_arches: tuple[WorkerArch, ...]
+    glibc: str
     python_packages: Mapping[str, str]
     docker_image: str
 
@@ -97,6 +198,7 @@ class GlueJobProject:
         dependencies: ``[project].dependencies`` followed by
             ``[tool.aws-glue-toolkit].dependencies``.
         runtime: Bundled Glue runtime metadata for ``glue_version``.
+        worker_arch: Resolved Glue worker architecture for the job.
 
     """
 
@@ -108,6 +210,7 @@ class GlueJobProject:
     tests_dir: Path
     dependencies: tuple[str, ...]
     runtime: GlueRuntimeMetadata
+    worker_arch: WorkerArch
 
     @property
     def dependencies_zip_filename(self) -> str:
@@ -142,6 +245,7 @@ class _AwsGlueToolkit(BaseModel):
     source: str
     script: str
     tests: str = _DEFAULT_TESTS_DIR
+    worker_arch: WorkerArch | None = None
     dependencies: list[str] = Field(default_factory=list)
 
 
@@ -164,6 +268,30 @@ class _PyProject(BaseModel):
     tool: _Tool
 
 
+class _CoreEnginesJson(BaseModel):
+    """``core_engines`` object inside ``glue-{version}.json``."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    spark: str
+    python: str
+    scala: str
+
+
+class _RuntimeMetadataJson(BaseModel):
+    """Bundled runtime snapshot schema for ``glue-{version}.json``."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    glue_version: str
+    core_engines: _CoreEnginesJson
+    default_worker_arch: WorkerArch
+    supported_worker_arches: tuple[WorkerArch, ...] = Field(min_length=1)
+    glibc: str = Field(pattern=_GLIBC_PATTERN)
+    python_packages: dict[str, str]
+    docker_image: str
+
+
 # --- Imperative shell ---
 
 
@@ -178,6 +306,8 @@ def _load_runtime(glue_version: str) -> GlueRuntimeMetadata:
 
     Raises:
         UnsupportedGlueVersionError: No bundled JSON for ``glue_version``.
+        pydantic.ValidationError: Bundled JSON failed schema validation.
+        ValueError: ``default_worker_arch`` not in ``supported_worker_arches``.
 
     """
     resource = files("aws_glue_toolkit").joinpath(
@@ -187,18 +317,27 @@ def _load_runtime(glue_version: str) -> GlueRuntimeMetadata:
     if not resource.is_file():
         raise UnsupportedGlueVersionError(glue_version)
 
-    data = loads(resource.read_text(encoding="utf-8"))
+    data = _RuntimeMetadataJson.model_validate_json(
+        resource.read_text(encoding="utf-8"),
+    )
+    if data.default_worker_arch not in data.supported_worker_arches:
+        msg = (
+            f"default_worker_arch {data.default_worker_arch!r} is not "
+            f"in supported_worker_arches for Glue {glue_version}"
+        )
+        raise ValueError(msg)
     return GlueRuntimeMetadata(
-        glue_version=data["glue_version"],
+        glue_version=data.glue_version,
         core_engines=GlueCoreEngines(
-            spark=data["core_engines"]["spark"],
-            python=data["core_engines"]["python"],
-            scala=data["core_engines"]["scala"],
+            spark=data.core_engines.spark,
+            python=data.core_engines.python,
+            scala=data.core_engines.scala,
         ),
-        pip_platform=data["pip_platform"],
-        worker_docker_platform=data["worker_docker_platform"],
-        python_packages=data["python_packages"],
-        docker_image=data["docker_image"],
+        default_worker_arch=data.default_worker_arch,
+        supported_worker_arches=data.supported_worker_arches,
+        glibc=data.glibc,
+        python_packages=data.python_packages,
+        docker_image=data.docker_image,
     )
 
 
@@ -234,12 +373,16 @@ def load_pyproject(project_dir: Path) -> GlueJobProject:
         pydantic.ValidationError: Document failed schema validation.
         ValueError: ``source`` directory or entry ``script`` is missing.
         UnsupportedGlueVersionError: No bundled metadata for ``glue_version``.
+        UnsupportedWorkerArchError: ``worker_arch`` is not supported for
+            ``glue_version``.
 
     """
     text = (project_dir / "pyproject.toml").read_text(encoding="utf-8")
     parsed = _PyProject.model_validate(load_toml(text))
     toolkit = parsed.tool.aws_glue_toolkit
     source_dir, script_path = _validate_job_layout(project_dir, toolkit)
+    runtime = _load_runtime(toolkit.glue_version)
+    worker_arch = resolve_worker_arch(runtime, toolkit.worker_arch)
     return GlueJobProject(
         name=parsed.project.name,
         version=parsed.project.version,
@@ -248,5 +391,6 @@ def load_pyproject(project_dir: Path) -> GlueJobProject:
         script=script_path,
         tests_dir=project_dir / toolkit.tests,
         dependencies=(*parsed.project.dependencies, *toolkit.dependencies),
-        runtime=_load_runtime(toolkit.glue_version),
+        runtime=runtime,
+        worker_arch=worker_arch,
     )

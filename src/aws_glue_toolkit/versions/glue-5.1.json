@@ -11,8 +11,9 @@
     "iceberg": "1.10.0",
     "delta_lake": "3.3.2"
   },
-  "pip_platform": "manylinux2014_x86_64",
-  "worker_docker_platform": "linux/amd64",
+  "default_worker_arch": "x86_64",
+  "supported_worker_arches": ["x86_64"],
+  "glibc": "2.34",
   "python_packages": {
     "aiobotocore": "2.25.1",
     "aiohappyeyeballs": "2.6.1",
