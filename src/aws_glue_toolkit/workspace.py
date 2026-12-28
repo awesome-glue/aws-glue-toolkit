@@ -10,16 +10,19 @@ from __future__ import annotations
 from configparser import ConfigParser
 from contextlib import contextmanager
 from dataclasses import dataclass
+from errno import ELOOP, ENOENT, ENOTDIR
 from io import StringIO
+from os import scandir
 from pathlib import Path
 from shutil import Error as ShutilError, copyfile, copytree
-from stat import S_IWUSR
+from stat import S_ISDIR, S_IWUSR
 from tarfile import open as tarfile_open
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 from aws_glue_toolkit.dependencies import (
     PipError,
+    RequirementPreparationError,
     resolve_file_dependency,
 )
 
@@ -57,17 +60,6 @@ _PIP_CONFIG_SKIP_KEYS = frozenset(
 
 # Certificate options copied into work/certs/ and rewritten in pip.conf.
 _PIP_CERT_KEYS = ("cert", "client-cert")
-
-# Caches, virtualenvs, and stale egg-info omitted from deps.tar.
-_IGNORE_NAMES = frozenset(
-    {
-        ".venv",
-        "__pycache__",
-        ".mypy_cache",
-        ".ruff_cache",
-        ".pytest_cache",
-    },
-)
 
 
 # --- Data ---
@@ -270,25 +262,83 @@ def _copy_pip_certs(
 # --- Local file: dependency staging ---
 
 
+def _symlink_error_reason(err: OSError) -> str:
+    """Classify a failed symlink ``stat()`` errno for diagnostics."""
+    if err.errno == ELOOP:
+        return "symlink cycle in dependency directory"
+    if err.errno in {ENOENT, ENOTDIR}:
+        return "broken symlink in dependency directory"
+    return "unreadable symlink target in dependency directory"
+
+
+def _stat_for_archive(
+    path: Path,
+    *,
+    is_link: bool,
+) -> tuple[int, tuple[int, int]]:
+    """Follow symlinks with ``stat()``, raising clear errors on bad links."""
+    try:
+        info = path.stat()
+    except OSError as err:
+        if not is_link:
+            raise
+        try:
+            target = str(path.readlink())
+        except OSError:
+            target = "<unreadable>"
+        msg = f"{_symlink_error_reason(err)}: {path} -> {target}"
+        raise RequirementPreparationError(msg) from err
+    return info.st_mode, (info.st_dev, info.st_ino)
+
+
+def _walk_dir_symlinks(
+    directory: Path,
+    ancestors: frozenset[tuple[int, int]],
+) -> None:
+    """Recursively reject broken symlinks and directory symlink cycles."""
+    for entry in scandir(directory):
+        path = Path(entry.path)
+        mode, node_id = _stat_for_archive(path, is_link=entry.is_symlink())
+        if not S_ISDIR(mode):
+            continue
+        if node_id in ancestors:
+            target = str(path.readlink() if entry.is_symlink() else path)
+            msg = f"symlink cycle in dependency directory: {path} -> {target}"
+            raise RequirementPreparationError(msg)
+        _walk_dir_symlinks(path, ancestors | {node_id})
+
+
+def _validate_dir_symlinks(root: Path) -> None:
+    """Ensure a local ``file:`` directory has no broken or cyclic symlinks.
+
+    Args:
+        root: Resolved host path to a local ``file:`` dependency directory.
+
+    Raises:
+        RequirementPreparationError: A broken, unreadable, or cyclic symlink
+            was found.
+
+    """
+    info = root.stat()
+    _walk_dir_symlinks(root, frozenset({(info.st_dev, info.st_ino)}))
+
+
 def _tar_filter(info: TarInfo) -> TarInfo | None:
-    """Exclude caches/venvs and mark regular files and dirs ``u+w``.
+    """Mark regular files and dirs ``u+w`` and skip special entries.
 
     Args:
         info: Candidate archive member created by ``TarFile.gettarinfo``.
 
     Returns:
-        Modified :class:`tarfile.TarInfo`, or ``None`` to exclude the entry
-        (skipping directory recursion when a directory is excluded).
+        Modified :class:`tarfile.TarInfo` for regular files, directories, and
+        hard links, or ``None`` to skip special entries (such as FIFOs,
+        sockets, and device nodes).
 
     """
-    if "/" in info.name:
-        name = Path(info.name).name
-        if name in _IGNORE_NAMES or name.endswith(".egg-info"):
-            return None
-    if info.issym():
-        return info
     if info.isdir() or info.isreg():
         info.mode |= S_IWUSR
+        return info
+    if info.islnk():
         return info
     return None
 
@@ -525,7 +575,13 @@ def container_pip_workspace(
             dest.mkdir(parents=True)
             _ = copyfile(path, dest / path.name)
         if dir_index:
-            with tarfile_open(work / DEPS_TAR_NAME, "w") as archive:
+            for path in dir_index:
+                _validate_dir_symlinks(path)
+            with tarfile_open(
+                work / DEPS_TAR_NAME,
+                "w",
+                dereference=True,
+            ) as archive:
                 for path, idx in dir_index.items():
                     archive.add(path, arcname=str(idx), filter=_tar_filter)
         yield StagedWorkspace(path=work, has_deps_tar=bool(dir_index))

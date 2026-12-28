@@ -58,7 +58,7 @@ Put relative `file:` paths under `[tool.aws-glue-toolkit].dependencies` so PEP 6
 - Relative `file:...` paths resolve from the job root (not your shell's current folder); absolute `file://...` URLs resolve directly.
 - Use the full directory path for local subfolders (for example `file:../monorepo/packages/shared-utils`). Existing `file:` directory URLs with `pip`'s `#subdirectory=<relpath>` fragment are also supported; other fragment parameters stay intact.
 - Missing paths and invalid `#subdirectory=` values stop with exit code `78` (see [Troubleshooting](troubleshooting/exit-78.md#invalid-file-or-subdirectory-path)).
-- **Host vs. Docker:** `gtk build --mode host` rewrites `file:` paths to absolute `file://` URIs. Docker commands (`build --mode container`, `run`, and `test`) copy local files and directories into an ephemeral workspace without modifying host folders, skipping caches such as `.venv`, `__pycache__`, `.mypy_cache`, `.ruff_cache`, `.pytest_cache`, and `*.egg-info` (see [Container paths in logs](test-and-run.md#container-paths-in-logs)).
+- **Host vs. Docker:** `gtk build --mode host` rewrites `file:` paths to absolute `file://` URIs. Docker commands (`build --mode container`, `run`, and `test`) copy local files and directories as-is into an ephemeral workspace without modifying host folders, with no default exclusions (keep local package folders clean of `.venv` or caches). Symlinks are dereferenced so links pointing outside the package folder are copied with their targets; broken or cyclic symlinks fail with exit code `78`, and special non-regular entries (FIFOs, sockets, device nodes) are skipped (see [Container paths in logs](test-and-run.md#container-paths-in-logs)).
 
 ### Version constraints
 
