@@ -3,8 +3,9 @@
 Mounted read-only into the AWS Glue Docker image with no package imports:
 
 - ``entry WORK_DIR`` — reads ``manifest.json``, extracts ``deps.tar``, runs
-  ``pip wheel`` or ``pip install`` (recording setup failures in
-  ``status.json``), configures ``PYTHONPATH``, and runs the allowlisted target.
+  ``pip wheel`` or ``pip install`` (recording ``{"phase": "setup"}`` in
+  ``status.json`` on failure), configures ``PYTHONPATH``, records
+  ``{"phase": "target"}`` in ``status.json``, and runs the allowlisted target.
 - ``spark SCRIPT [args...]`` — executes the Glue job script as ``__main__``
   and shuts down the Py4J driver JVM so ``spark-submit`` exits cleanly.
 """
@@ -100,10 +101,15 @@ def _run_subprocess(cmd: list[str]) -> int:
         return _CANNOT_INVOKE_EXIT
 
 
+def _write_status(work_dir: Path, phase: str) -> None:
+    """Record the execution phase (``setup`` or ``target``) in status JSON."""
+    status = json.dumps({"phase": phase})
+    _ = (work_dir / _STATUS_NAME).write_text(status, encoding="utf-8")
+
+
 def _fail_setup(work_dir: Path, code: int) -> int:
     """Record a setup failure in ``status.json`` and return ``code``."""
-    status = json.dumps({"phase": "setup"})
-    _ = (work_dir / _STATUS_NAME).write_text(status, encoding="utf-8")
+    _write_status(work_dir, "setup")
     return code
 
 
@@ -161,14 +167,19 @@ def _install_or_build_deps(
     return _fail_setup(work_dir, rc) if rc != 0 else 0
 
 
-def _exec_target(manifest: dict[str, object]) -> int:
-    """Set ``PYTHONPATH`` from ``manifest`` and run the allowlisted target."""
+def _configure_pythonpath(manifest: dict[str, object]) -> None:
+    """Prepend ``manifest['pythonpath']`` entries to ``PYTHONPATH``."""
     raw_paths = manifest.get("pythonpath")
     if isinstance(raw_paths, list) and raw_paths:
         existing = os.environ.get("PYTHONPATH", "")
         items = [str(p) for p in cast("list[object]", raw_paths)]
         parts = [*items, *([existing] if existing else [])]
         os.environ["PYTHONPATH"] = ":".join(parts)
+
+
+def _exec_target(work_dir: Path, manifest: dict[str, object]) -> int:
+    """Set ``PYTHONPATH`` from ``manifest`` and run the allowlisted target."""
+    _configure_pythonpath(manifest)
     raw_exec = manifest["exec"]
     if not isinstance(raw_exec, list) or not raw_exec:
         _ = sys.stderr.write("manifest.json missing non-empty 'exec' list\n")
@@ -179,6 +190,7 @@ def _exec_target(manifest: dict[str, object]) -> int:
     if binary is None:
         _ = sys.stderr.write(f"unsupported exec target: {exec_cmd[0]}\n")
         return _USAGE_EXIT
+    _write_status(work_dir, "target")
     return _run_subprocess([binary, *exec_cmd[1:]])
 
 
@@ -194,7 +206,7 @@ def _run_entry(argv: list[str]) -> int:
     rc = _install_or_build_deps(work_dir, manifest)
     if rc != 0 or manifest.get("mode") == "wheels":
         return rc
-    return _exec_target(manifest)
+    return _exec_target(work_dir, manifest)
 
 
 def main() -> None:

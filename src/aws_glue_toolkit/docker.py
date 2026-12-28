@@ -15,9 +15,9 @@ from json import dumps, loads
 from pathlib import Path
 from shutil import which
 from subprocess import run as subprocess_run  # nosec B404
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, NoReturn, cast
 
-from aws_glue_toolkit.config import DOCKER_PLATFORM
+from aws_glue_toolkit.config import DOCKER_PLATFORM, JobConfigError
 from aws_glue_toolkit.dependencies import (
     PipError,
     glue_image_pin_policy,
@@ -98,9 +98,28 @@ class _ContainerSpec:
 # --- Pure helpers ---
 
 
-def _workspace_path(project_dir: Path, path: Path) -> str:
+def _workspace_relative(
+    project_dir: Path,
+    path: Path,
+    *,
+    label: str,
+) -> str:
+    """Return ``path`` relative to ``project_dir`` for container mounts."""
+    resolved_root = project_dir.resolve()
+    resolved_path = path.resolve()
+    try:
+        return resolved_path.relative_to(resolved_root).as_posix()
+    except ValueError as err:
+        msg = (
+            f"{label} must be inside project directory {resolved_root} "
+            f"for container mounting: {path}"
+        )
+        raise JobConfigError(msg) from err
+
+
+def _workspace_path(project_dir: Path, path: Path, *, label: str) -> str:
     """Return the container path for ``path`` under ``WORKSPACE_MOUNT``."""
-    relative = path.relative_to(project_dir).as_posix()
+    relative = _workspace_relative(project_dir, path, label=label)
     if relative == ".":
         return WORKSPACE_MOUNT
     return f"{WORKSPACE_MOUNT}/{relative}"
@@ -207,15 +226,33 @@ def _invoke_docker(
         raise DockerError(str(err)) from err
 
 
-def _is_setup_failure(work_dir: Path) -> bool:
-    """Return ``True`` when ``container.py`` recorded a setup failure."""
+def _read_status_phase(work_dir: Path) -> str | None:
+    """Return the phase recorded in ``status.json``, or ``None`` if absent."""
     status_path = work_dir / _STATUS_NAME
     if not status_path.is_file():
-        return False
+        return None
     data: object = loads(status_path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
-        return False
-    return cast("dict[str, object]", data).get("phase") == "setup"
+        return None
+    phase = cast("dict[str, object]", data).get("phase")
+    return phase if isinstance(phase, str) else None
+
+
+def _raise_setup_error(
+    rc: int,
+    result: CompletedProcess[str],
+    *,
+    capture: bool,
+) -> NoReturn:
+    """Raise :exc:`PipError` for a failed container setup phase."""
+    if capture:
+        raise pip_error_from_returncode(
+            rc,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
+    msg = "dependency installation failed in container"
+    raise PipError(msg, returncode=rc)
 
 
 def _check_exit(
@@ -228,6 +265,11 @@ def _check_exit(
     rc = result.returncode
     if rc == 0 or (not capture and rc >= _SIGNAL_EXIT_BASE):
         return rc
+    phase = _read_status_phase(work_dir)
+    if phase == "setup":
+        _raise_setup_error(rc, result, capture=capture)
+    if phase == "target":
+        return rc
     if rc in _DOCKER_FAILURE_EXIT_CODES:
         detail = (
             (result.stderr or "").strip()
@@ -235,15 +277,12 @@ def _check_exit(
             or f"docker exited with status {rc}"
         )
         raise DockerError(detail)
-    if capture or _is_setup_failure(work_dir):
-        if capture:
-            raise pip_error_from_returncode(
-                rc,
-                stdout=result.stdout,
-                stderr=result.stderr,
-            )
-        msg = "dependency installation failed in container"
-        raise PipError(msg, returncode=rc)
+    if capture:
+        raise pip_error_from_returncode(
+            rc,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
     return rc
 
 
@@ -296,7 +335,7 @@ def build_wheels_in_container(
 
     Raises:
         DockerError: Docker CLI/daemon failure (including exit
-            ``125``/``126``/``127``).
+            ``125``/``126``/``127`` when ``status.json`` is absent).
         PipError: Host pip config invalid or non-zero exit from ``pip wheel``.
         RequirementPreparationError: A dependency spec could not be prepared.
 
@@ -333,8 +372,9 @@ def run(
         ``>= 128``).
 
     Raises:
+        JobConfigError: Configured ``script`` escapes ``project_dir``.
         DockerError: Docker unavailable, launch failed, or exit
-            ``125``/``126``/``127``.
+            ``125``/``126``/``127`` when ``status.json`` is absent.
         PipError: Host pip config invalid or container dependency setup failed.
         RequirementPreparationError: A dependency spec could not be prepared.
 
@@ -342,7 +382,7 @@ def run(
     docker_platform = (
         None if worker_arch is None else DOCKER_PLATFORM[worker_arch]
     )
-    script_path = _workspace_path(job.project_dir, job.script)
+    script_path = _workspace_path(job.project_dir, job.script, label="script")
     has_job_name = any(
         token == "--JOB_NAME"  # noqa: S105  # nosec B105
         or token.startswith("--JOB_NAME=")
@@ -383,9 +423,10 @@ def run_tests(
         ``>= 128``).
 
     Raises:
-        ValueError: Configured ``tests`` directory does not exist.
+        JobConfigError: Configured ``tests`` directory does not exist, or
+            ``source`` / ``tests`` escapes ``project_dir``.
         DockerError: Docker unavailable, launch failed, or exit
-            ``125``/``126``/``127``.
+            ``125``/``126``/``127`` when ``status.json`` is absent.
         PipError: Host pip config invalid or container dependency setup failed.
         RequirementPreparationError: A dependency spec could not be prepared.
 
@@ -395,15 +436,21 @@ def run_tests(
     )
     if not job.tests_dir.is_dir():
         msg = f"tests directory not found: {job.tests_dir}"
-        raise ValueError(msg)
-    source_mount = _workspace_path(job.project_dir, job.source_dir)
+        raise JobConfigError(msg)
+    source_mount = _workspace_path(
+        job.project_dir,
+        job.source_dir,
+        label="source",
+    )
+    tests_rel = _workspace_relative(
+        job.project_dir,
+        job.tests_dir,
+        label="tests",
+    )
     targets = (
         list(pytest_args)
         if pytest_args and not pytest_args[0].startswith("-")
-        else [
-            job.tests_dir.relative_to(job.project_dir).as_posix(),
-            *pytest_args,
-        ]
+        else [tests_rel, *pytest_args]
     )
     pythonpath = (
         [PYTHON_TARGET_MOUNT, source_mount]

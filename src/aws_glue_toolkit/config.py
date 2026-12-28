@@ -24,6 +24,7 @@ __all__ = [
     "WHEEL_ARCH",
     "GlueJobProject",
     "GlueRuntimeMetadata",
+    "JobConfigError",
     "UnsupportedGlueVersionError",
     "UnsupportedWorkerArchError",
     "WorkerArch",
@@ -46,6 +47,10 @@ _DEFAULT_PACKAGE_VERSION: Final[str] = "0.0.0"
 _DEFAULT_TESTS_DIR: Final[str] = "tests"
 
 # --- Errors ---
+
+
+class JobConfigError(Exception):
+    """Raised when job layout or container mount paths are invalid."""
 
 
 class UnsupportedGlueVersionError(Exception):
@@ -295,11 +300,11 @@ def _validate_job_layout(
     source_dir = project_dir / toolkit.source
     if not source_dir.is_dir():
         msg = f"source directory not found: {source_dir}"
-        raise ValueError(msg)
+        raise JobConfigError(msg)
     script_path = source_dir / toolkit.script
     if not script_path.is_file():
         msg = f"script not found: {script_path}"
-        raise ValueError(msg)
+        raise JobConfigError(msg)
     return source_dir, script_path
 
 
@@ -317,7 +322,7 @@ def load_pyproject(project_dir: Path) -> GlueJobProject:
         OSError: ``pyproject.toml`` could not be read.
         TOMLDecodeError: TOML syntax error.
         pydantic.ValidationError: Document failed schema validation.
-        ValueError: ``source`` directory or entry ``script`` is missing.
+        JobConfigError: ``source`` directory or entry ``script`` is missing.
         UnsupportedGlueVersionError: No bundled metadata for ``glue_version``.
         UnsupportedWorkerArchError: ``worker_arch`` is not supported for
             ``glue_version``.

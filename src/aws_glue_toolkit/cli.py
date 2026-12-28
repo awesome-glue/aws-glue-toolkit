@@ -37,6 +37,7 @@ from pydantic.types import (
 from aws_glue_toolkit.build import build as build_job
 from aws_glue_toolkit.config import (
     DOCKER_PLATFORM,
+    JobConfigError,
     UnsupportedGlueVersionError,
     UnsupportedWorkerArchError,
     WorkerArch,  # noqa: TC001  # CLI coercion needs runtime type
@@ -94,12 +95,12 @@ class GtkExitCode(IntEnum):
 _ErrorRule = tuple[tuple[type[BaseException], ...], GtkExitCode]
 
 _LOAD_ERROR_RULES: tuple[_ErrorRule, ...] = (
-    ((FileNotFoundError, OSError), GtkExitCode.NOINPUT),
+    ((OSError,), GtkExitCode.NOINPUT),
     (
         (
             TOMLDecodeError,
             ValidationError,
-            ValueError,
+            JobConfigError,
             UnsupportedGlueVersionError,
             UnsupportedWorkerArchError,
         ),
@@ -107,10 +108,9 @@ _LOAD_ERROR_RULES: tuple[_ErrorRule, ...] = (
     ),
 )
 
-# RequirementPreparationError subclasses ValueError, so it must precede it.
 _RUN_ERROR_RULES: tuple[_ErrorRule, ...] = (
     ((DockerError,), GtkExitCode.UNAVAILABLE),
-    ((RequirementPreparationError, ValueError), GtkExitCode.CONFIG),
+    ((RequirementPreparationError, JobConfigError), GtkExitCode.CONFIG),
     ((PipError,), GtkExitCode.DATAERR),
 )
 

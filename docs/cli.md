@@ -59,13 +59,13 @@ Failure codes follow the BSD `sysexits.h` convention (`64`–`78`):
 | `1` | Unhandled / child / CLI parse | All | Unexpected error, job / `pytest` exited `1`, or invalid `--worker-arch` literal rejected by `cyclopts` |
 | `65` | Dependency / pip error | `build`, `run`, `test` | `pip` failed, unreadable `pip.conf`, incompatible wheel tag, or container setup failure (including captured signal exits in `build --mode container`) |
 | `66` | Missing input | `build`, `run`, `test` | `pyproject.toml` is missing or unreadable |
-| `69` | Docker unavailable | `build --mode container`, `run`, `test` | `docker` not in `PATH`, launch failure, or Docker exit `125`–`127` |
+| `69` | Docker unavailable | `build --mode container`, `run`, `test` | `docker` not in `PATH`, launch failure, or Docker exit `125`–`127` before container setup starts (no `status.json`) |
 | `70` | Host packaging error | `build` | Zip write or host packaging error |
 | `78` | Config / spec error | `build`, `run`, `test` | Bad TOML, missing field, wrong field type, unsupported `glue_version`, unsupported `worker_arch` for `glue_version`, missing `source`/`script`/`tests`, editable install, invalid PEP 508 spec, missing `file:` path, or invalid `#subdirectory=` |
 
 ### How container exits pass through (`run` and `test`)
 
 - **Signals (`>= 128`)** pass through directly (for example, `130` for Ctrl-C, or `132`/`139` on QEMU `SIGILL`/`SIGSEGV` crashes). On `build --mode container` (captured output), signal exits map to `65` instead of `69`.
-- **Docker CLI failures (`125`–`127`)** map to `69`. When a cross-architecture `--platform` run fails on a recognized host, `gtk` appends a hint about QEMU emulation (or Rosetta on Apple Silicon for `linux/amd64`) or using a matching host.
+- **Docker CLI failures (`125`–`127`)** map to `69` when `container.py` never wrote `status.json` (for example, Docker daemon error or an image missing `python3`). Setup failures (`tar` / `pip`) returning `126` or `127` record `phase: "setup"` and map to `65`, while job / `pytest` exits of `126` or `127` record `phase: "target"` and pass through unchanged. When a cross-architecture `--platform` run fails on a recognized host, `gtk` appends a hint about QEMU emulation (or Rosetta on Apple Silicon for `linux/amd64`) or using a matching host.
 - **Dependency install failures** map to `65`, so you can tell them apart from failing tests (`1`).
 - **Job or `pytest` exits** pass through unchanged once setup succeeds (for example, `pytest` `1` = test failure, `5` = no tests collected).
