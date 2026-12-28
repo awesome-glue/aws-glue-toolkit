@@ -1,8 +1,8 @@
 """Ephemeral pip workspaces, host ``pip.conf`` snapshots, and dep staging.
 
-Single owner of temporary staging directories, private ``pip._internal``
-configuration loading, ``files/`` archive copies, and ``deps.tar`` bundling
-for local directory ``file:`` dependencies.
+Single owner of temporary staging directories, lazily loaded private
+``pip._internal`` configuration reading, ``files/`` archive copies, and
+``deps.tar`` bundling for local directory ``file:`` dependencies.
 """
 
 from __future__ import annotations
@@ -17,12 +17,6 @@ from stat import S_IWUSR
 from tarfile import open as tarfile_open
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
-
-from pip._internal.configuration import OVERRIDE_ORDER, Configuration
-from pip._internal.exceptions import (
-    ConfigurationError,
-    ConfigurationFileCouldNotBeLoaded,
-)
 
 from aws_glue_toolkit.dependencies import (
     PipError,
@@ -121,6 +115,15 @@ def _load_host_pip_settings() -> dict[str, object]:
         PipError: Host pip configuration could not be loaded or parsed.
 
     """
+    from pip._internal.configuration import (  # noqa: PLC0415
+        OVERRIDE_ORDER,
+        Configuration,
+    )
+    from pip._internal.exceptions import (  # noqa: PLC0415
+        ConfigurationError,
+        ConfigurationFileCouldNotBeLoaded,
+    )
+
     configuration = Configuration(isolated=False)
     try:
         configuration.load()
