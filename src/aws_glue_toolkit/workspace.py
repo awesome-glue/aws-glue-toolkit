@@ -275,6 +275,28 @@ def _rewrite_deps(
 # --- Public context managers ---
 
 
+def _prepare_temp_target(
+    root: Path,
+    *,
+    container_writable: bool,
+    subdir: str | None,
+) -> Path:
+    """Create the yielded directory inside a private ``0o700`` ``root``."""
+    root.chmod(0o700)
+    if not container_writable:
+        target = root if subdir is None else root / subdir
+        target.mkdir(exist_ok=True)
+        return target
+    parent = root if subdir is None else root / "staging"
+    if subdir is not None:
+        parent.mkdir()
+        parent.chmod(0o755)
+    target = parent / ("work" if subdir is None else subdir)
+    target.mkdir()
+    target.chmod(0o777)
+    return target
+
+
 @contextmanager
 def container_temp_dir(
     *,
@@ -283,30 +305,30 @@ def container_temp_dir(
 ) -> Generator[Path, None, None]:
     """Create a temporary directory and optional writable subdirectory.
 
-    Keeps default private permissions for host-only operations; when
-    ``container_writable`` is ``True``, makes the parent traversable
-    (``0o755``) and the yielded directory writable (``0o777``) for non-root
-    containers.
+    Keeps the outer temporary root private (``0o700``) so other local host
+    users cannot traverse staged files. When ``container_writable`` is
+    ``True``, yields an inner bind-mountable directory inside that private
+    root: ``root / "work"`` (``0o777``) when ``subdir`` is ``None``, or
+    ``root / "staging" / subdir`` with ``staging`` at ``0o755`` and
+    ``subdir`` at ``0o777``.
 
     Args:
-        container_writable: Relax directory permissions for container access.
-        subdir: Optional subdirectory name created inside the temp root.
+        container_writable: Relax inner directory permissions for container
+            access while keeping the outer temp root at ``0o700``.
+        subdir: Optional subdirectory name created inside the staging dir.
 
     Yields:
-        Path to the temporary root directory, or to ``root / subdir`` when
-        ``subdir`` is provided.
+        Path to the temporary root (or ``root / subdir``) for host-only use,
+        or the inner container-mountable directory when ``container_writable``
+        is ``True``.
 
     """
     with TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        target = root if subdir is None else root / subdir
-        if subdir is not None:
-            target.mkdir()
-        if container_writable:
-            if subdir is not None:
-                root.chmod(0o755)
-            target.chmod(0o777)
-        yield target
+        yield _prepare_temp_target(
+            Path(tmp),
+            container_writable=container_writable,
+            subdir=subdir,
+        )
 
 
 @contextmanager
