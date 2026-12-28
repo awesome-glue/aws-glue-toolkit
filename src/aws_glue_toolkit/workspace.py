@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
-from shutil import copyfile
+from shutil import Error as ShutilError, copyfile, copytree
 from stat import S_IWUSR
 from tarfile import open as tarfile_open
 from tempfile import TemporaryDirectory
@@ -51,8 +51,6 @@ PIP_CONF_NAME = "pip.conf"
 _PIP_CONFIG_SKIP_KEYS = frozenset(
     {
         "cache-dir",
-        "cert",
-        "client-cert",
         "config-file",
         "log",
         "prefix",
@@ -62,6 +60,9 @@ _PIP_CONFIG_SKIP_KEYS = frozenset(
         "target",
     },
 )
+
+# Certificate options copied into work/certs/ and rewritten in pip.conf.
+_PIP_CERT_KEYS = ("cert", "client-cert")
 
 # Caches, virtualenvs, and stale egg-info omitted from deps.tar.
 _IGNORE_NAMES = frozenset(
@@ -133,17 +134,44 @@ def _load_host_pip_settings() -> dict[str, object]:
     }
 
 
-def _build_host_pip_config_ini() -> str:
-    """Snapshot host pip settings to ``pip.conf`` INI text for containers.
+def _resolve_cert_path(option: str, raw_value: str) -> Path:
+    """Validate and resolve a host ``cert`` or ``client-cert`` path."""
+    try:
+        path = Path(raw_value).expanduser().resolve()
+        is_valid = (
+            path.is_file()
+            if option == "client-cert"
+            else path.is_file() or path.is_dir()
+        )
+    except OSError as err:
+        msg = f"pip {option} path is unreadable ({raw_value}): {err}"
+        raise PipError(msg) from err
+    if not is_valid:
+        kind = "file" if option == "client-cert" else "path"
+        msg = f"pip {option} {kind} not found: {raw_value}"
+        raise PipError(msg)
+    return path
 
-    Returns:
-        Filtered INI text suitable for ``PIP_CONFIG_FILE``, or ``""`` when no
-        transferable settings exist.
 
-    Raises:
-        PipError: Host pip configuration could not be loaded or parsed.
+def _rewrite_one_cert(
+    option: str,
+    raw_value: str,
+    staged: dict[tuple[str, Path], str],
+    *,
+    work_mount: str,
+) -> str:
+    """Resolve one cert setting, register its copy, return container path."""
+    host_path = _resolve_cert_path(option, raw_value)
+    rel = staged.get((option, host_path))
+    if rel is None:
+        idx = sum(1 for opt, _ in staged if opt == option)
+        rel = f"certs/{option}/{idx}/{host_path.name}"
+        staged[(option, host_path)] = rel
+    return f"{work_mount}/{rel}"
 
-    """
+
+def _collect_pip_sections() -> dict[str, dict[str, str]]:
+    """Collect winning host pip settings merged in pip override order."""
     sections: dict[str, dict[str, str]] = {}
     for key, value in _load_host_pip_settings().items():
         normalized = key.replace(":env:.", "global.", 1)
@@ -151,13 +179,89 @@ def _build_host_pip_config_ini() -> str:
         if not option or option in _PIP_CONFIG_SKIP_KEYS:
             continue
         sections.setdefault(section, {})[option] = str(value)
-    if not sections:
-        return ""
+    return sections
+
+
+def _rewrite_cert_settings(
+    sections: dict[str, dict[str, str]],
+    *,
+    work_mount: str,
+) -> list[tuple[Path, str]]:
+    """Validate and rewrite ``cert`` / ``client-cert`` entries in place."""
+    staged: dict[tuple[str, Path], str] = {}
+    for options in sections.values():
+        for option in _PIP_CERT_KEYS:
+            raw_value = options.get(option)
+            if raw_value is None:
+                continue
+            stripped = raw_value.strip()
+            if not stripped:
+                del options[option]
+                continue
+            options[option] = _rewrite_one_cert(
+                option,
+                stripped,
+                staged,
+                work_mount=work_mount,
+            )
+    return [(host_path, rel) for (_, host_path), rel in staged.items()]
+
+
+def _prepare_pip_config(
+    *,
+    work_mount: str,
+) -> tuple[str, list[tuple[Path, str]]]:
+    """Build filtered container ``pip.conf`` INI and staged cert copies.
+
+    Args:
+        work_mount: Container mount path for the staged workspace directory.
+
+    Returns:
+        Tuple of ``(pip_conf_ini, cert_copies)`` where each copy entry is
+        ``(resolved_host_path, relative_dest_under_work)``.
+
+    Raises:
+        PipError: Host pip configuration could not be loaded or parsed, or a
+            configured ``cert``/``client-cert`` path is missing or invalid.
+
+    """
+    sections = _collect_pip_sections()
+    cert_copies = _rewrite_cert_settings(sections, work_mount=work_mount)
+    non_empty = {sec: opts for sec, opts in sections.items() if opts}
+    if not non_empty:
+        return "", []
     parser = ConfigParser(interpolation=None)
-    parser.read_dict(sections)
+    parser.read_dict(non_empty)
     buffer = StringIO()
     parser.write(buffer, space_around_delimiters=True)
-    return buffer.getvalue()
+    return buffer.getvalue(), cert_copies
+
+
+def _ensure_dirs_writable(root: Path) -> None:
+    """Add ``u+w`` to copied directories so temp cleanup succeeds."""
+    root.chmod(root.stat().st_mode | S_IWUSR)
+    for child in root.rglob("*"):
+        if child.is_dir() and not child.is_symlink():
+            child.chmod(child.stat().st_mode | S_IWUSR)
+
+
+def _copy_pip_certs(
+    work: Path,
+    cert_copies: Sequence[tuple[Path, str]],
+) -> None:
+    """Copy staged ``cert`` and ``client-cert`` entries into ``work``."""
+    for host_path, rel in cert_copies:
+        dest = work / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if host_path.is_dir():
+                _ = copytree(host_path, dest)
+                _ensure_dirs_writable(dest)
+            else:
+                _ = copyfile(host_path, dest)
+        except (OSError, ShutilError) as err:
+            msg = f"failed to copy pip cert path {host_path}: {err}"
+            raise PipError(msg) from err
 
 
 # --- Local file: dependency staging ---
@@ -397,7 +501,7 @@ def container_pip_workspace(
         RequirementPreparationError: Any dependency spec could not be prepared.
 
     """
-    pip_config_ini = _build_host_pip_config_ini()
+    pip_config_ini, cert_copies = _prepare_pip_config(work_mount=work_mount)
     rewritten, dir_index, file_index = _rewrite_deps(
         specs,
         project_dir,
@@ -412,6 +516,7 @@ def container_pip_workspace(
         container_writable=True,
     ) as work:
         _ = (work / PIP_CONF_NAME).write_text(pip_config_ini, encoding="utf-8")
+        _copy_pip_certs(work, cert_copies)
         for path, idx in file_index.items():
             dest = work / "files" / str(idx)
             dest.mkdir(parents=True)

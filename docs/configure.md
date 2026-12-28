@@ -77,6 +77,8 @@ cache-dir = /Users/dev/Library/Caches/pip
 cert = /etc/ssl/corporate-ca.pem
 ```
 
-`index-url`, `extra-index-url`, and `timeout` transfer into the container, and environment-variable settings (`:env:.`) are placed under `[global]`. The staged copy lives in an ephemeral temp directory and is removed when the command exits.
+`index-url`, `extra-index-url`, `timeout`, `cert`, and `client-cert` transfer into the container, and environment-variable settings (`:env:.`) are placed under `[global]`. The staged copy lives in an ephemeral temp directory (under a private `0o700` parent) and is removed when the command exits.
 
-These **10 host-local keys** are stripped so container `pip` does not fail on missing or conflicting host paths: `cache-dir`, `cert`, `client-cert`, `config-file`, `log`, `prefix`, `python`, `root`, `src`, and `target`.
+When `cert` (a CA bundle file or directory) or `client-cert` (a PEM file) is configured, `gtk` copies it into the staged workspace under `/tmp/gtk-pip-work/certs/...` and rewrites the path in the container `pip.conf`. Missing, unreadable, or invalid cert paths (for example, a directory passed as `client-cert`) fail with exit code `65`.
+
+These **8 host-local keys** are stripped so container `pip` does not fail on missing or conflicting host paths: `cache-dir`, `config-file`, `log`, `prefix`, `python`, `root`, `src`, and `target`.

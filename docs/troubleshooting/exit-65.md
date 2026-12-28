@@ -25,6 +25,6 @@ dependency installation failed in container
 
 **Why:** `gtk` could not read or parse your host pip configuration before starting Docker.
 
-**Fix:** Run `pip config debug` on your host to see which files and `PIP_CONFIG_FILE` values pip is reading, then fix any syntax error. (Note: host-local keys like `cache-dir` and `cert` are stripped automatically — see [Private PyPI](../configure.md#private-pypi).)
+**Fix:** Run `pip config debug` on your host to see which files and `PIP_CONFIG_FILE` values pip is reading, then fix any syntax error. (Note: host-local keys like `cache-dir` are stripped automatically, and `cert` / `client-cert` paths are copied into the container — see [Private PyPI](../configure.md#private-pypi). Missing or unreadable `cert` / `client-cert` paths also fail with exit code `65`.)
 
 Still stuck? Search or open an issue on [GitHub Issues](https://github.com/awesome-glue/aws-glue-toolkit/issues).
