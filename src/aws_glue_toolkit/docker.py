@@ -58,6 +58,7 @@ STAGED_SRC_PREFIX = "/tmp/gtk-src"  # noqa: S108  # nosec B108
 GLUEWHEELS_STAGING_MOUNT = "/tmp/gtk-staging"  # noqa: S108  # nosec B108
 PYTHON_TARGET_MOUNT = "/tmp/gtk-python"  # noqa: S108  # nosec B108
 CONTAINER_SCRIPT_MOUNT = "/tmp/gtk-container.py"  # noqa: S108  # nosec B108
+PYTEST_CACHE_DIR = "/tmp/gtk-pytest-cache"  # noqa: S108  # nosec B108
 
 
 # --- Exceptions & internal data ---
@@ -463,6 +464,13 @@ def run_tests(
         include_pip=bool(job.dependencies),
         capture=False,
         pythonpath=pythonpath,
-        exec_cmd=["python3", "-m", "pytest", *targets],
+        exec_cmd=[
+            "python3",
+            "-m",
+            "pytest",
+            "-o",
+            f"cache_dir={PYTEST_CACHE_DIR}",
+            *targets,
+        ],
     )
     return _run_in_container(job, spec)
