@@ -77,7 +77,11 @@ def _exec_script(script: str, args: list[str]) -> int:
 
 
 def _run_spark(argv: list[str]) -> None:
-    """Run a Glue job script as ``__main__``, then exit the driver JVM."""
+    """Run a Glue job script as ``__main__`` and terminate via ``os._exit``.
+
+    Flushes stdio and shuts down the Py4J driver JVM before exiting so
+    ``spark-submit`` terminates cleanly.
+    """
     if len(argv) < _SPARK_MIN_ARGC:
         _ = sys.stderr.write("usage: container.py spark SCRIPT [args...]\n")
         _ = sys.stderr.flush()

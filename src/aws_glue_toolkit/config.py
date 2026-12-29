@@ -50,11 +50,11 @@ _DEFAULT_TESTS_DIR: Final[str] = "tests"
 
 
 class JobConfigError(Exception):
-    """Raised when job layout or container mount paths are invalid."""
+    """Invalid job layout or container mount path."""
 
 
 class UnsupportedGlueVersionError(Exception):
-    """Raised when no bundled ``glue-{version}.json`` exists.
+    """No bundled ``glue-{version}.json`` exists for ``glue_version``.
 
     Attributes:
         glue_version: The version string that was requested.
@@ -70,7 +70,7 @@ class UnsupportedGlueVersionError(Exception):
 
 
 class UnsupportedWorkerArchError(Exception):
-    """Raised when ``worker_arch`` is unsupported for a Glue release.
+    """``worker_arch`` is unsupported for the target Glue release.
 
     Attributes:
         glue_version: Target Glue version string.
@@ -112,6 +112,12 @@ class GlueCoreEngines:
     python: str
     scala: str
 
+    @property
+    def python_minor(self) -> tuple[int, int]:
+        """Parsed ``(major, minor)`` tuple from ``python``."""
+        major, minor, *_ = self.python.split(".")
+        return int(major), int(minor)
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class GlueRuntimeMetadata:
@@ -143,8 +149,7 @@ class GlueJobProject:
 
     Attributes:
         name: ``[project].name``.
-        version: ``[project].version`` (defaults to
-            ``_DEFAULT_PACKAGE_VERSION``).
+        version: ``[project].version`` (defaults to ``"0.0.0"``).
         project_dir: Directory containing ``pyproject.toml``.
         source_dir: Resolved ``project_dir / source``.
         script: Resolved entry script path under ``source_dir``.

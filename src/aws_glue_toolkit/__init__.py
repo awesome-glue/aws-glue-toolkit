@@ -7,10 +7,14 @@ Modules:
 
 - :mod:`aws_glue_toolkit.config` — job ``pyproject.toml`` loading and bundled
   per-version Glue runtime metadata
-- :mod:`aws_glue_toolkit.dependencies` — pure PEP 508 parsing, ``file:``
-  resolution, and Glue image pin policy
-- :mod:`aws_glue_toolkit.workspace` — ephemeral pip workspaces, host
-  ``pip.conf`` snapshots, and ``deps.tar`` / ``files/`` staging
+- :mod:`aws_glue_toolkit.dependencies` — PEP 508 parsing, ``file:``
+  resolution, Glue image pin policy, and shared pip error helpers
+- :mod:`aws_glue_toolkit.wheels` — pure wheel policy, PEP 425 tag and
+  ``Requires-Python`` checks, and Glue pin partitioning
+- :mod:`aws_glue_toolkit.pipconf` — host ``pip.conf`` snapshots
+  (``pip._internal``) and certificate staging
+- :mod:`aws_glue_toolkit.workspace` — private temp dirs and ``deps.tar`` /
+  ``files/`` staging
 - :mod:`aws_glue_toolkit.build` — zip artifact packaging, host wheel bundling,
   and container handoff for ``gtk build``
 - :mod:`aws_glue_toolkit.docker` — container launcher, manifest generation,

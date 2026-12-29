@@ -28,7 +28,7 @@ from aws_glue_toolkit.workspace import (
     PIP_CONF_NAME,
     StagedWorkspace,
     container_pip_workspace,
-    container_temp_dir,
+    private_temp_dir,
 )
 
 if TYPE_CHECKING:
@@ -52,13 +52,13 @@ _STATUS_NAME = "status.json"
 
 # --- Container mount constants ---
 
-WORKSPACE_MOUNT = "/home/hadoop/workspace"
-PIP_WORK_MOUNT = "/tmp/gtk-pip-work"  # noqa: S108  # nosec B108
-STAGED_SRC_PREFIX = "/tmp/gtk-src"  # noqa: S108  # nosec B108
-GLUEWHEELS_STAGING_MOUNT = "/tmp/gtk-staging"  # noqa: S108  # nosec B108
-PYTHON_TARGET_MOUNT = "/tmp/gtk-python"  # noqa: S108  # nosec B108
-CONTAINER_SCRIPT_MOUNT = "/tmp/gtk-container.py"  # noqa: S108  # nosec B108
-PYTEST_CACHE_DIR = "/tmp/gtk-pytest-cache"  # noqa: S108  # nosec B108
+_WORKSPACE_MOUNT = "/home/hadoop/workspace"
+_PIP_WORK_MOUNT = "/tmp/gtk-pip-work"  # noqa: S108  # nosec B108
+_STAGED_SRC_PREFIX = "/tmp/gtk-src"  # noqa: S108  # nosec B108
+_GLUEWHEELS_STAGING_MOUNT = "/tmp/gtk-staging"  # noqa: S108  # nosec B108
+_PYTHON_TARGET_MOUNT = "/tmp/gtk-python"  # noqa: S108  # nosec B108
+_CONTAINER_SCRIPT_MOUNT = "/tmp/gtk-container.py"  # noqa: S108  # nosec B108
+_PYTEST_CACHE_DIR = "/tmp/gtk-pytest-cache"  # noqa: S108  # nosec B108
 
 
 # --- Exceptions & internal data ---
@@ -119,11 +119,11 @@ def _workspace_relative(
 
 
 def _workspace_path(project_dir: Path, path: Path, *, label: str) -> str:
-    """Return the container path for ``path`` under ``WORKSPACE_MOUNT``."""
+    """Return the container path for ``path`` under ``_WORKSPACE_MOUNT``."""
     relative = _workspace_relative(project_dir, path, label=label)
     if relative == ".":
-        return WORKSPACE_MOUNT
-    return f"{WORKSPACE_MOUNT}/{relative}"
+        return _WORKSPACE_MOUNT
+    return f"{_WORKSPACE_MOUNT}/{relative}"
 
 
 def _build_docker_run_argv(
@@ -133,7 +133,7 @@ def _build_docker_run_argv(
     mounts: Sequence[_VolumeMount],
 ) -> list[str]:
     """Build ``docker run`` argv invoking ``container.py entry``."""
-    workspace = _VolumeMount(job.project_dir, f"{WORKSPACE_MOUNT}/")
+    workspace = _VolumeMount(job.project_dir, f"{_WORKSPACE_MOUNT}/")
     platform_flags = ("--platform", platform) if platform is not None else ()
     return [
         "docker",
@@ -145,13 +145,13 @@ def _build_docker_run_argv(
         workspace.to_flag(),
         *[flag for mount in mounts for flag in ("-v", mount.to_flag())],
         "--workdir",
-        WORKSPACE_MOUNT,
+        _WORKSPACE_MOUNT,
         "--entrypoint",
         "python3",
         job.runtime.docker_image,
-        CONTAINER_SCRIPT_MOUNT,
+        _CONTAINER_SCRIPT_MOUNT,
         "entry",
-        PIP_WORK_MOUNT,
+        _PIP_WORK_MOUNT,
     ]
 
 
@@ -161,19 +161,19 @@ def _build_manifest(spec: _ContainerSpec, staged: StagedWorkspace) -> str:
     data: dict[str, object] = {
         "mode": spec.mode,
         "deps_tar": (
-            f"{PIP_WORK_MOUNT}/{DEPS_TAR_NAME}"
+            f"{_PIP_WORK_MOUNT}/{DEPS_TAR_NAME}"
             if staged.has_deps_tar
             else None
         ),
-        "staged_src_dir": STAGED_SRC_PREFIX,
-        "pip_conf": f"{PIP_WORK_MOUNT}/{PIP_CONF_NAME}" if has_pip else None,
+        "staged_src_dir": _STAGED_SRC_PREFIX,
+        "pip_conf": f"{_PIP_WORK_MOUNT}/{PIP_CONF_NAME}" if has_pip else None,
         "requirements": (
-            f"{PIP_WORK_MOUNT}/requirements.in" if has_pip else None
+            f"{_PIP_WORK_MOUNT}/requirements.in" if has_pip else None
         ),
         "constraints": (
-            f"{PIP_WORK_MOUNT}/constraints.txt" if has_pip else None
+            f"{_PIP_WORK_MOUNT}/constraints.txt" if has_pip else None
         ),
-        "python_target_dir": PYTHON_TARGET_MOUNT,
+        "python_target_dir": _PYTHON_TARGET_MOUNT,
         "wheels_dir": spec.wheels_dir,
         "pythonpath": list(spec.pythonpath),
         "exec": list(spec.exec_cmd),
@@ -181,7 +181,7 @@ def _build_manifest(spec: _ContainerSpec, staged: StagedWorkspace) -> str:
     return dumps(data)
 
 
-# --- Workspace & subprocess execution ---
+# --- Workspace, execution & exit handling ---
 
 
 @contextmanager
@@ -192,7 +192,7 @@ def _open_work_dir(
 ) -> Generator[StagedWorkspace, None, None]:
     """Open a full pip workspace bundle or a bare temp dir for manifest."""
     if not include_pip:
-        with container_temp_dir(container_writable=True) as work:
+        with private_temp_dir(container_writable=True) as work:
             yield StagedWorkspace(path=work, has_deps_tar=False)
         return
     policy = glue_image_pin_policy(job.runtime, job.dependencies)
@@ -200,8 +200,8 @@ def _open_work_dir(
         job.dependencies,
         job.project_dir,
         policy.constraint_pins,
-        work_mount=PIP_WORK_MOUNT,
-        staged_src_prefix=STAGED_SRC_PREFIX,
+        work_mount=_PIP_WORK_MOUNT,
+        staged_src_prefix=_STAGED_SRC_PREFIX,
     ) as staged:
         yield staged
 
@@ -301,10 +301,10 @@ def _run_in_container(job: GlueJobProject, spec: _ContainerSpec) -> int:
         )
         mounts = [
             *spec.extra_mounts,
-            _VolumeMount(staged.path, PIP_WORK_MOUNT),
+            _VolumeMount(staged.path, _PIP_WORK_MOUNT),
             _VolumeMount(
                 Path(script_host),
-                CONTAINER_SCRIPT_MOUNT,
+                _CONTAINER_SCRIPT_MOUNT,
                 read_only=True,
             ),
         ]
@@ -331,14 +331,14 @@ def build_wheels_in_container(
     Args:
         job: Resolved job configuration from ``load_pyproject``.
         wheels_dir: Staging ``wheels/`` directory inside a container-writable
-            parent mounted at ``GLUEWHEELS_STAGING_MOUNT``.
+            parent mounted into the container at ``/tmp/gtk-staging``.
         target_arch: Validated target Glue worker CPU architecture.
 
     Raises:
         DockerError: Docker CLI/daemon failure (including exit
             ``125``/``126``/``127`` when ``status.json`` is absent).
         PipError: Host pip config invalid or non-zero exit from ``pip wheel``.
-        RequirementPreparationError: A dependency spec could not be prepared.
+        DependencySpecError: A dependency spec could not be prepared.
 
     """
     spec = _ContainerSpec(
@@ -347,9 +347,9 @@ def build_wheels_in_container(
         include_pip=True,
         capture=True,
         extra_mounts=[
-            _VolumeMount(wheels_dir.parent, GLUEWHEELS_STAGING_MOUNT),
+            _VolumeMount(wheels_dir.parent, _GLUEWHEELS_STAGING_MOUNT),
         ],
-        wheels_dir=f"{GLUEWHEELS_STAGING_MOUNT}/wheels",
+        wheels_dir=f"{_GLUEWHEELS_STAGING_MOUNT}/wheels",
     )
     _ = _run_in_container(job, spec)
 
@@ -377,7 +377,7 @@ def run(
         DockerError: Docker unavailable, launch failed, or exit
             ``125``/``126``/``127`` when ``status.json`` is absent.
         PipError: Host pip config invalid or container dependency setup failed.
-        RequirementPreparationError: A dependency spec could not be prepared.
+        DependencySpecError: A dependency spec could not be prepared.
 
     """
     docker_platform = (
@@ -392,14 +392,14 @@ def run(
     args = (
         list(job_args) if has_job_name else ["--JOB_NAME", job.name, *job_args]
     )
-    exec_cmd = ["spark-submit", CONTAINER_SCRIPT_MOUNT, "spark", script_path]
+    exec_cmd = ["spark-submit", _CONTAINER_SCRIPT_MOUNT, "spark", script_path]
     exec_cmd.extend(args)
     spec = _ContainerSpec(
         mode="run",
         platform=docker_platform,
         include_pip=bool(job.dependencies),
         capture=False,
-        pythonpath=[PYTHON_TARGET_MOUNT] if job.dependencies else [],
+        pythonpath=[_PYTHON_TARGET_MOUNT] if job.dependencies else [],
         exec_cmd=exec_cmd,
     )
     return _run_in_container(job, spec)
@@ -429,7 +429,7 @@ def run_tests(
         DockerError: Docker unavailable, launch failed, or exit
             ``125``/``126``/``127`` when ``status.json`` is absent.
         PipError: Host pip config invalid or container dependency setup failed.
-        RequirementPreparationError: A dependency spec could not be prepared.
+        DependencySpecError: A dependency spec could not be prepared.
 
     """
     docker_platform = (
@@ -454,7 +454,7 @@ def run_tests(
         else [tests_rel, *pytest_args]
     )
     pythonpath = (
-        [PYTHON_TARGET_MOUNT, source_mount]
+        [_PYTHON_TARGET_MOUNT, source_mount]
         if job.dependencies
         else [source_mount]
     )
@@ -469,7 +469,7 @@ def run_tests(
             "-m",
             "pytest",
             "-o",
-            f"cache_dir={PYTEST_CACHE_DIR}",
+            f"cache_dir={_PYTEST_CACHE_DIR}",
             *targets,
         ],
     )

@@ -1,8 +1,10 @@
-"""Docker-free PEP 508 dependency parsing, resolution, and pin policy.
+"""PEP 508 dependency parsing, pin policy, and shared pip error helpers.
 
 Pure helpers validate PEP 508 requirement strings, resolve host ``file:``
 URLs (including ``#subdirectory=`` and preserved fragment parameters), and
-compute AWS Glue runtime constraint and omit policies.
+compute AWS Glue runtime constraint and omit policies. Also defines
+:exc:`PipError` and :func:`pip_error_from_returncode` so the package import
+graph remains acyclic.
 """
 
 from __future__ import annotations
@@ -21,10 +23,10 @@ if TYPE_CHECKING:
     from aws_glue_toolkit.config import GlueRuntimeMetadata
 
 __all__ = [
+    "DependencySpecError",
     "FileDependency",
     "GlueImagePinPolicy",
     "PipError",
-    "RequirementPreparationError",
     "glue_image_pin_policy",
     "parse_requirement",
     "pip_error_from_returncode",
@@ -36,7 +38,7 @@ __all__ = [
 # --- Exceptions ---
 
 
-class RequirementPreparationError(ValueError):
+class DependencySpecError(ValueError):
     """A dependency spec could not be validated or resolved."""
 
 
@@ -167,7 +169,7 @@ def parse_requirement(spec: str) -> Requirement | None:
         Parsed requirement, or ``None`` for blank/whitespace-only entries.
 
     Raises:
-        RequirementPreparationError: Editable install or invalid PEP 508 spec.
+        DependencySpecError: Editable install or invalid PEP 508 spec.
 
     """
     stripped = spec.strip()
@@ -175,12 +177,12 @@ def parse_requirement(spec: str) -> Requirement | None:
         return None
     if stripped.startswith(("-e ", "--editable")):
         msg = "editable installs are not supported for Glue deployment"
-        raise RequirementPreparationError(msg)
+        raise DependencySpecError(msg)
     try:
         return Requirement(stripped)
     except InvalidRequirement as err:
         msg = f"invalid dependency spec: {stripped!r}"
-        raise RequirementPreparationError(msg) from err
+        raise DependencySpecError(msg) from err
 
 
 def _extract_subdirectory(fragment: str) -> tuple[str | None, str]:
@@ -194,7 +196,7 @@ def _extract_subdirectory(fragment: str) -> tuple[str | None, str]:
         ``subdirectory`` is ``None`` when absent.
 
     Raises:
-        RequirementPreparationError: Multiple or empty ``subdirectory``
+        DependencySpecError: Multiple or empty ``subdirectory``
             parameters were supplied.
 
     """
@@ -208,10 +210,10 @@ def _extract_subdirectory(fragment: str) -> tuple[str | None, str]:
             kept.append(part)
     if len(subdirs) > 1:
         msg = "multiple subdirectory fragments are not supported"
-        raise RequirementPreparationError(msg)
+        raise DependencySpecError(msg)
     if subdirs and not subdirs[0]:
         msg = "subdirectory fragment must not be empty"
-        raise RequirementPreparationError(msg)
+        raise DependencySpecError(msg)
     return (subdirs[0] if subdirs else None), "&".join(kept)
 
 
@@ -226,7 +228,7 @@ def _apply_subdirectory(base_path: Path, subdirectory: str | None) -> Path:
         Resolved target path verified to remain inside ``base_path``.
 
     Raises:
-        RequirementPreparationError: ``subdirectory`` is absolute or escapes
+        DependencySpecError: ``subdirectory`` is absolute or escapes
             ``base_path``.
 
     """
@@ -235,11 +237,11 @@ def _apply_subdirectory(base_path: Path, subdirectory: str | None) -> Path:
     sub_path = Path(subdirectory)
     if sub_path.is_absolute():
         msg = f"subdirectory must be relative: {subdirectory!r}"
-        raise RequirementPreparationError(msg)
+        raise DependencySpecError(msg)
     resolved = (base_path / sub_path).resolve()
     if not resolved.is_relative_to(base_path):
         msg = f"subdirectory escapes base path: {subdirectory!r}"
-        raise RequirementPreparationError(msg)
+        raise DependencySpecError(msg)
     return resolved
 
 
@@ -254,7 +256,7 @@ def _resolve_file_url(url: str, project_dir: Path) -> tuple[Path, str]:
         Tuple of ``(resolved_host_path, remaining_fragment)``.
 
     Raises:
-        RequirementPreparationError: Invalid ``subdirectory`` fragment.
+        DependencySpecError: Invalid ``subdirectory`` fragment.
 
     """
     parsed = urlparse(url)
@@ -282,7 +284,7 @@ def resolve_file_dependency(
         blank or non-``file:`` entries.
 
     Raises:
-        RequirementPreparationError: Invalid spec, editable, invalid
+        DependencySpecError: Invalid spec, editable, invalid
             ``subdirectory``, or missing path.
 
     """
@@ -296,7 +298,7 @@ def resolve_file_dependency(
     host_path, fragment = _resolve_file_url(requirement.url, project_dir)
     if not host_path.exists():
         msg = f"dependency path does not exist: {host_path}"
-        raise RequirementPreparationError(msg)
+        raise DependencySpecError(msg)
     return FileDependency(
         spec=spec.strip(),
         host_path=host_path,
@@ -319,7 +321,7 @@ def rewrite_dependencies_for_host(
         Tuple of non-blank dependency strings ready for host ``pip``.
 
     Raises:
-        RequirementPreparationError: Any dependency spec could not be prepared.
+        DependencySpecError: Any dependency spec could not be prepared.
 
     """
     resolved_project = project_dir.resolve()
@@ -382,7 +384,7 @@ def glue_image_pin_policy(
         Computed :class:`GlueImagePinPolicy`.
 
     Raises:
-        RequirementPreparationError: Any entry in ``direct_specs`` is invalid.
+        DependencySpecError: Any entry in ``direct_specs`` is invalid.
         ValueError: Bundled image pins conflict after canonicalization.
 
     """

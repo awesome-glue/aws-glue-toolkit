@@ -29,25 +29,43 @@ uv run pre-commit install
 
 ## Architecture
 
-Review the layout below before you change code. The package separates pure domain helpers from thin subprocess and filesystem shells across 7 functional modules:
+Review the layout below before you change code. The package separates pure domain helpers from thin subprocess and filesystem shells across 9 functional modules:
 
 - `config.py` — load job `pyproject.toml` and bundled per-version Glue runtime metadata (leaf module).
-- `dependencies.py` — pure PEP 508 parsing, `FileDependency` resolution (including `#subdirectory=`), Glue image pin policy, and error types.
-- `workspace.py` — ephemeral pip workspaces, host `pip.conf` snapshotting (`pip._internal`), `files/` archive copying, and `deps.tar` bundling.
-- `build.py` — pure wheel portability/omit checks plus zip packaging, host pip bundling, and handoff to `docker.build_wheels_in_container` (holds both pure helpers and thin subprocess shells).
+- `dependencies.py` — PEP 508 parsing, `FileDependency` resolution (including `#subdirectory=`), Glue image pin policy, and shared error helpers (`DependencySpecError`, `PipError`).
+- `wheels.py` — pure wheel policy, joint PEP 425 tag and `Requires-Python` checks, read-only wheel `METADATA` inspection, and pin partitioning.
+- `pipconf.py` — host `pip.conf` snapshotting (sole `pip._internal` owner), host-local key filtering, and certificate staging.
+- `workspace.py` — private temp dirs, local `file:` archive copying (`files/`), symlink validation, and `deps.tar` bundling.
+- `build.py` — zip artifact packaging, host `pip` subprocess calls, source fallback, and handoff to `docker.build_wheels_in_container`.
 - `docker.py` — container mount constants, manifest generation, exit-code translation, `build_wheels_in_container`, `run`, and `run_tests`.
 - `container.py` — standalone entrypoint mounted directly into the Glue container for `deps.tar` extraction, `pip install`/`wheel`, `pytest`, and `spark-submit` (with Py4J driver shutdown).
 - `cli.py` — Cyclopts CLI, plain-text stdout/stderr output, and data-driven exit-code mapping.
 
+```mermaid
+flowchart LR
+    cli["cli.py"] --> build["build.py"]
+    cli --> docker["docker.py"]
+    build --> wheels["wheels.py"]
+    build --> workspace["workspace.py"]
+    build --> docker
+    docker --> workspace
+    workspace --> pipconf["pipconf.py"]
+    docker -. "mounts" .-> container["container.py"]
+```
+
+*(Shared leaf/foundation modules `config.py` and `dependencies.py` are omitted from the diagram for clarity.)*
+
 ### Where to add code
 
 1. Job config or bundled Glue runtime metadata → `config.py`.
-2. Pure PEP 508 validation, `file:` resolution, or pin policy → `dependencies.py`.
-3. Temp workspaces, host `pip.conf` snapshot, or `file:` dep staging → `workspace.py`.
-4. Zip artifact format, portability checks, or host wheel bundling → `build.py`.
-5. Container launching, manifest generation, or exit-code mapping → `docker.py`.
-6. In-container dependency setup, `pytest`, or `spark-submit` execution → `container.py`.
-7. CLI flags, plain-text output, or exit-code mapping → `cli.py`.
+2. PEP 508 validation, `file:` resolution, pin policy, or `PipError` → `dependencies.py`.
+3. Wheel tag policy, `Requires-Python` checks, or pin partitioning → `wheels.py`.
+4. Host `pip.conf` snapshot or cert path handling → `pipconf.py`.
+5. Private temp dirs or local `file:` dep staging (`deps.tar`/`files/`) → `workspace.py`.
+6. Zip artifact format or host `pip` wheel bundling → `build.py`.
+7. Container launching, manifest generation, or exit-code mapping → `docker.py`.
+8. In-container dependency setup, `pytest`, or `spark-submit` execution → `container.py`.
+9. CLI flags, plain-text output, or exit-code mapping → `cli.py`.
 
 Keep business rules and data transforms in pure helpers. Keep subprocess calls, temp-directory setup, and exit-code mapping in shell functions.
 
