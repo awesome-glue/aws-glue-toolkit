@@ -161,6 +161,22 @@ def _emit_mismatch_notice(project_worker_arch: WorkerArch) -> None:
         _ = sys.stderr.write(msg)
 
 
+def _emit_python_mismatch_notice(runtime_python: str) -> None:
+    """Warn on stderr when host Python differs from Glue's major.minor."""
+    major, minor, *_ = runtime_python.split(".")
+    target_minor = (int(major), int(minor))
+    host_minor = (sys.version_info.major, sys.version_info.minor)
+    if host_minor != target_minor:
+        host = f"{host_minor[0]}.{host_minor[1]}"
+        msg = (
+            f"Warning: host Python is {host}, target Glue Python is "
+            f"{runtime_python}; run with Python {runtime_python} "
+            f"(e.g. uvx --python {runtime_python} aws-glue-toolkit "
+            "build ...) or --mode container if builds fail.\n"
+        )
+        _ = sys.stderr.write(msg)
+
+
 # --- Command runners ---
 
 
@@ -286,6 +302,8 @@ def build(
     )
     if isinstance(arch, int):
         return arch
+    if mode == "host":
+        _emit_python_mismatch_notice(loaded.runtime.core_engines.python)
     return _call_with_error_handling(
         lambda: _invoke_build(loaded, mode=mode, target_arch=arch),
         _BUILD_ERROR_RULES,
