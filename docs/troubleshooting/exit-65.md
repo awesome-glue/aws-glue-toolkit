@@ -36,7 +36,7 @@ unexpected non-wheel artifact in wheels directory: foo-1.2.3.zip
 wheel foo-1.2.3-py3-none-any.whl must contain exactly one top-level *.dist-info/METADATA (found 0)
 ```
 
-**Why:** A non-`.whl` file or subdirectory appeared in the staging `wheels/` directory, a wheel filename was invalid, or a wheel zip could not be read / did not contain a unique top-level `*.dist-info/METADATA` file.
+**Why:** A non-`.whl` file or subdirectory appeared in the staging `wheels/` directory, a wheel filename was invalid, a wheel zip could not be read / did not contain a unique top-level `*.dist-info/METADATA`, a mixed-tag wheel failed joint platform + Python/ABI matching, or an sdist build produced no wheel (`no wheel built from source for ...`).
 
 **Fix:** Confirm the dependency builds cleanly into a standard wheel (or build with `gtk build . --mode container`).
 
@@ -46,12 +46,12 @@ wheel foo-1.2.3-py3-none-any.whl must contain exactly one top-level *.dist-info/
 dependency installation failed in container
 ```
 
-- Exit code **`65`**: dependency installation inside Docker failed before your script or `pytest` started.
+- Exit code **`65`**: dependency installation (or `tar` / `pip` setup returning `126` or `127`) inside Docker failed before your script or `pytest` started.
 - Exit code **`1`**: setup succeeded, and your job or `pytest` exited `1` (for example, failing tests).
 
-## Host `pip.conf` load failure
+## Host `pip.conf` or certificate load failure
 
-**Why:** `gtk` could not read or parse your host pip configuration before starting Docker.
+**Why:** `gtk` could not read or parse your host pip configuration, or a configured `cert` / `client-cert` path was missing, unreadable, invalid (such as a directory for `client-cert`), or failed to copy.
 
 **Fix:** Run `pip config debug` on your host to see which files and `PIP_CONFIG_FILE` values pip is reading, then fix any syntax error. (Note: host-local keys like `cache-dir` are stripped automatically, and `cert` / `client-cert` paths are copied into the container — see [Private PyPI](../configure.md#private-pypi). Missing or unreadable `cert` / `client-cert` paths also fail with exit code `65`.)
 

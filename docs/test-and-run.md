@@ -7,10 +7,10 @@
 
 ## Running tests (`gtk test`)
 
-`gtk test` installs job dependencies into `/tmp/gtk-python` (when declared), puts your configured `source` directory on `PYTHONPATH` (after `/tmp/gtk-python`), and runs `python3 -m pytest` inside the Glue container.
+`gtk test` installs job dependencies into `/tmp/gtk-python` (when declared), puts your configured `source` directory on `PYTHONPATH` (after `/tmp/gtk-python`), and runs `python3 -m pytest -o cache_dir=/tmp/gtk-pytest-cache` inside the Glue container (so no `.pytest_cache` is written on the host).
 
 - **No extra args or flags first (`-v`, `-k ...`):** `gtk` prepends your configured `tests` directory.
-- **A path first (`tests/test_orders.py`):** your path replaces `tests` so you can target a single file or test function.
+- **A path first (`tests/test_orders.py`):** your path replaces `tests` so you can target a single file or test function (the configured `tests` directory must still exist).
 
 ```bash
 gtk test .
@@ -59,3 +59,4 @@ If a log message mentions a `/tmp/gtk-*` path, here is what it points to:
 | `/tmp/gtk-src` | Extracted local directory `file:` dependencies |
 | `/tmp/gtk-staging` | Wheel build output for `gtk build --mode container` |
 | `/tmp/gtk-python` | Installed dependencies during `gtk run` and `gtk test` |
+| `/tmp/gtk-pytest-cache` | `pytest` cache directory during `gtk test` (avoids host `.pytest_cache`) |

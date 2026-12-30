@@ -311,6 +311,9 @@ def build(
 ) -> Path:
     """Build dependencies and gluewheels zips under ``job.project_dir``.
 
+    Assumes ``job`` was validated by ``load_pyproject`` (does not re-check
+    that ``source`` or ``script`` exists).
+
     Args:
         job: Resolved job configuration from ``load_pyproject``.
         mode: ``"host"`` uses local pip; ``"container"`` builds wheels in the

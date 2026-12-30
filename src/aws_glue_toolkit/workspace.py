@@ -135,7 +135,7 @@ def _validate_dir_symlinks(root: Path) -> None:
 
 
 def _tar_filter(info: TarInfo) -> TarInfo | None:
-    """Mark regular files and dirs ``u+w`` and skip special entries."""
+    """Mark regular files and dirs ``u+w``, keep hard links, skip specials."""
     if info.isdir() or info.isreg():
         info.mode |= S_IWUSR
         return info
@@ -336,7 +336,8 @@ def container_pip_workspace(
         :class:`StagedWorkspace` describing the staged host directory.
 
     Raises:
-        PipError: Host pip configuration could not be loaded or parsed.
+        PipError: Host pip configuration could not be loaded or parsed, or a
+            ``cert`` / ``client-cert`` path failed validation or copying.
         DependencySpecError: Any dependency spec could not be prepared.
 
     """

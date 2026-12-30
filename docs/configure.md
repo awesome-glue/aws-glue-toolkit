@@ -64,7 +64,7 @@ Put relative `file:` paths under `[tool.aws-glue-toolkit].dependencies` so PEP 6
 - Relative `file:...` paths resolve from the job root (not your shell's current folder); absolute `file://...` URLs resolve directly.
 - Use the full directory path for local subfolders (for example `file:../monorepo/packages/shared-utils`). Existing `file:` directory URLs with `pip`'s `#subdirectory=<relpath>` fragment are also supported; other fragment parameters stay intact.
 - Missing paths and invalid `#subdirectory=` values stop with exit code `78` (see [Troubleshooting](troubleshooting/exit-78.md#invalid-file-or-subdirectory-path)).
-- **Host vs. Docker:** `gtk build --mode host` rewrites `file:` paths to absolute `file://` URIs. Docker commands (`build --mode container`, `run`, and `test`) copy local files and directories as-is into an ephemeral workspace without modifying host folders, with no default exclusions (keep local package folders clean of `.venv` or caches). Symlinks are dereferenced so links pointing outside the package folder are copied with their targets; broken or cyclic symlinks fail with exit code `78`, and special non-regular entries (FIFOs, sockets, device nodes) are skipped (see [Container paths in logs](test-and-run.md#container-paths-in-logs)).
+- **Host vs. Docker:** `gtk build --mode host` rewrites `file:` paths to absolute `file://` URIs. Docker commands (`build --mode container`, `run`, and `test`) copy local files and directories as-is into an ephemeral workspace without modifying host folders, with no default exclusions (keep local package folders clean of `.venv` or caches). Symlinks are dereferenced so links pointing outside the package folder are copied with their targets; broken or cyclic symlinks fail with exit code `78`, hard links are preserved, and special non-regular entries (FIFOs, sockets, device nodes) are skipped (see [Container paths in logs](test-and-run.md#container-paths-in-logs)).
 
 ### Version constraints
 
@@ -83,7 +83,7 @@ cache-dir = /Users/dev/Library/Caches/pip
 cert = /etc/ssl/corporate-ca.pem
 ```
 
-`index-url`, `extra-index-url`, `timeout`, `cert`, and `client-cert` transfer into the container, and environment-variable settings (`:env:.`) are placed under `[global]`. The staged copy lives in an ephemeral temp directory (under a private `0o700` parent) and is removed when the command exits.
+All pip settings — such as `index-url`, `extra-index-url`, `trusted-host`, `timeout`, `cert`, and `client-cert` — transfer into the container except the 8 host-local keys listed below, and environment-variable settings (`:env:.`) are placed under `[global]`. The staged copy lives in an ephemeral temp directory (under a private `0o700` parent) and is removed when the command exits.
 
 When `cert` (a CA bundle file or directory) or `client-cert` (a PEM file) is configured, `gtk` copies it into the staged workspace under `/tmp/gtk-pip-work/certs/...` and rewrites the path in the container `pip.conf`. Missing, unreadable, or invalid cert paths (for example, a directory passed as `client-cert`) fail with exit code `65`.
 

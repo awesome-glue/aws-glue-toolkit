@@ -97,7 +97,7 @@ This project enforces strict code quality standards configured in `pyproject.tom
 Use [Conventional Commits](https://www.conventionalcommits.org/) for commit subjects, for example:
 
 ```text
-feat(runtime): add load_runtime
+feat(config): add load_pyproject
 fix: correct wheel packaging for data files
 docs: clarify GlueRuntimeMetadata in docstrings
 ```

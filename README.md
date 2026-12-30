@@ -96,11 +96,11 @@ Documented failure codes follow the Berkeley `sysexits` convention in the 64–7
 | --- | --- |
 | 65 | Pip, host `pip.conf`, or dependency resolution/install failure (`build`, `run`, or `test`) |
 | 66 | `pyproject.toml` missing or unreadable |
-| 69 | Docker not available or failed to launch (including Docker exit codes `125`–`127` on `build`, `run`, and `test`) |
+| 69 | Docker not available, failed to launch, or exit `125`–`127` without `status.json` (`build --mode container`, `run`, and `test`) |
 | 70 | **`build` only:** zip or other packaging failure on the host |
-| 78 | Invalid `pyproject.toml`, job layout (missing source, script, or tests directory), unsupported Glue version, or invalid dependency |
+| 78 | Invalid `pyproject.toml`, job layout (missing `source`, `script`, or `tests`, or paths escaping `project_dir` in `run`/`test`), conflicting `glue-version` / deprecated `glue_version`, unsupported `glue-version` or `worker-arch`, or invalid dependency (including broken/cyclic symlinks) |
 
-Success is `0`; unhandled errors are `1`. **`build`** uses the codes above. **`run`** and **`test`** return the container command’s exit code when Docker launch and dependency setup succeed (pytest exit code `1` means failing tests); signal terminations (`>= 128`, such as `130` for Ctrl-C) pass through unchanged.
+Success is `0`; unhandled errors and CLI parse errors (such as an invalid `--worker-arch`) are `1`. **`build`** uses the codes above (signals `>= 128` in `build --mode container` map to `65`). **`run`** and **`test`** return the container command’s exit code when Docker launch and dependency setup succeed (pytest exit code `1` means failing tests); signal terminations (`>= 128`, such as `130` for Ctrl-C) pass through unchanged.
 
 ## License
 

@@ -41,8 +41,9 @@ Before running a command, `gtk` confirms that:
 - `source` exists as a directory and `script` exists as a file under it *(exit `78`)*.
 - `glue-version` matches a bundled Glue release *(exit `78`)*.
 - `worker-arch` (when set or passed via `--worker-arch`) is supported by `glue-version` *(exit `78`)*.
-- `tests` exists as a directory *(checked on `gtk test` only; exit `78`)*.
-- Dependency entries are valid PEP 508 specs with no editable installs, existing `file:` paths, and valid `#subdirectory=` values *(exit `78`)*.
+- `tests` exists as a directory *(checked on `gtk test` only, even when passing an explicit path argument; exit `78`)*.
+- `script` (on `gtk run`) and `source` / `tests` (on `gtk test`) resolve inside `project_dir` *(exit `78`)*.
+- Dependency entries are valid PEP 508 specs with no editable installs, existing `file:` paths, valid `#subdirectory=` values, and no broken/cyclic symlinks when staging local directories for Docker *(exit `78`)*.
 
 See [CLI & Exit Codes](cli.md#exit-codes) for all exit codes.
 

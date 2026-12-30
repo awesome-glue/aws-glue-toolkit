@@ -11,10 +11,10 @@ Pick where `pip` resolves and builds wheels:
     Runs your local `python -m pip` with **no Docker required**:
 
     1. Rewrites any `file:` paths to absolute host `file://` URIs.
-    2. Builds wheels for direct path or Git dependencies.
+    2. Builds wheels for direct path or Git dependencies (skipping re-download in step 4 by PEP 503 package name, not version).
     3. Resolves transitive dependencies with Glue constraints.
     4. Downloads binary wheels matching the target `worker-arch` (`x86_64` or `aarch64`), all compatible `manylinux` tags up to the release's `glibc` (`2.34` — contiguous `manylinux_2_34_*` down to `manylinux_2_17_*`, plus `manylinux2014_*`, and `manylinux2010_x86_64`/`manylinux1_x86_64` on `x86_64`), and the target Python version.
-    5. Falls back to downloading the sdist and building a wheel locally if no matching binary wheel exists.
+    5. Falls back to downloading the sdist and building a wheel locally when `pip download` reports `"no matching distribution found"` (which also covers `Requires-Python` mismatches and exhausted retries; failures still exit with code `65`).
 
     **Use when:** your dependencies are pure Python or already publish compatible `manylinux` wheels for the target architecture, and you want fast local or CI builds.
 
@@ -73,16 +73,17 @@ Both files are written directly next to `pyproject.toml`:
 
     - :lucide-file-archive: `{name}-{version}.gluewheels.zip`
         - :lucide-folder: `wheels/`
-            - :lucide-file-text: `requirements.txt` — sorted `name==version` list of kept wheels
+            - :lucide-file-text: `requirements.txt` — sorted `name==version` list of kept wheels (empty when every wheel is omitted)
             - :lucide-package: `*.whl` — wheels not matching Glue's preinstalled pins
 
 After checking portability, `gtk` drops any wheel whose canonicalized name (PEP 503) and exact version match the target Glue release (see [Glue Runtimes](runtimes.md)).
 
 !!! example "Overriding a Glue pin"
-    Glue 6.0 pins `pandas==2.3.3` and `numpy==2.4.4`.
+    Glue 6.0 pins `pandas==2.3.3` and `numpy==2.4.4`. Because every directly declared package is dropped from `constraints.txt` regardless of its version specifier:
 
-    - Declare `"pandas>=2"` → `pip` picks `2.3.3`, and `pandas` is **omitted** from `gluewheels.zip`.
-    - Declare `"pandas==2.2.3"` → `pandas` is dropped from `constraints.txt`, `2.2.3` is **kept** in `gluewheels.zip`, and `numpy` stays pinned at `2.4.4`.
+    - Declare `"pandas>=2"` → `pip` resolves the latest `pandas>=2` on your index (not necessarily `2.3.3`); `pandas` is omitted from `gluewheels.zip` only if it resolves to `2.3.3`.
+    - Declare `"pandas==2.3.3"` → `pandas` is **omitted** from `gluewheels.zip`.
+    - Declare `"pandas==2.2.3"` → `2.2.3` is **kept** in `gluewheels.zip`, and unmentioned transitive `numpy` stays constrained at `2.4.4`.
 
 ## Deploying to AWS Glue
 

@@ -85,7 +85,7 @@ class GtkExitCode(IntEnum):
     reserved for unhandled, CLI parse, or child failures.
     """
 
-    DATAERR = 65  # pip or dependency failure (build, run, test)
+    DATAERR = 65  # pip, wheel, cert, setup, or container signal failure
     NOINPUT = 66  # cannot read pyproject.toml
     UNAVAILABLE = 69  # docker unavailable or launch failure
     SOFTWARE = 70  # build: zip or host packaging failure
@@ -313,11 +313,12 @@ def build(
     """Build gluewheels and dependencies zips under the job directory.
 
     Writes ``{name}-{version}.dependencies.zip`` and
-    ``{name}-{version}.gluewheels.zip``. Default ``--mode host`` warns on
-    stderr when host Python differs from Glue's ``major.minor`` and validates
-    wheel tags and ``Requires-Python``; ``--mode container`` builds wheels in
-    the target-arch Glue image. Omits any package whose resolved version
-    matches a Glue image pin.
+    ``{name}-{version}.gluewheels.zip`` and prints the resolved output
+    directory. Default ``--mode host`` warns on stderr when host Python
+    differs from Glue's ``major.minor``; ``--mode container`` builds wheels
+    in the target-arch Glue image. Both modes validate wheel tags and
+    ``Requires-Python`` and omit any package whose resolved version matches
+    a Glue image pin.
     """
     loaded = _call_with_error_handling(
         lambda: load_pyproject(job_dir),

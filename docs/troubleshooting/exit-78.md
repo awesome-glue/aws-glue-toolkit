@@ -79,4 +79,26 @@ tests directory not found: /path/to/job/tests
 
 **Fix:** Create the folder or update `tool.aws-glue-toolkit.tests` to match your layout.
 
+## Path escapes project directory
+
+```text
+source must be inside project directory /path/to/job for container mounting: ../shared
+```
+
+**Why:** On `gtk run` and `gtk test`, `script`, `source`, or `tests` resolved outside `JOB-DIR` (which is mounted as `/home/hadoop/workspace`).
+
+**Fix:** Move the file/directory inside `JOB-DIR`, or pass the parent folder as `JOB-DIR`.
+
+## Symlink errors in local `file:` directories
+
+```text
+broken symlink in dependency directory: /path/to/lib/link -> missing
+symlink cycle in dependency directory: /path/to/lib/loop -> ..
+unreadable symlink target in dependency directory: /path/to/lib/link -> /denied
+```
+
+**Why:** Docker commands dereference symlinks when building `deps.tar`, and reject broken, cyclic, or unreadable links.
+
+**Fix:** Fix or remove the offending symlink in the local `file:` package directory.
+
 Still stuck? Search or open an issue on [GitHub Issues](https://github.com/awesome-glue/aws-glue-toolkit/issues).

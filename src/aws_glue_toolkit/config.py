@@ -55,7 +55,7 @@ _GLUE_VERSION_DEPRECATION: Final[str] = (
 
 
 class JobConfigError(Exception):
-    """Invalid job layout or container mount path."""
+    """Invalid job configuration, layout, or container mount path."""
 
 
 class UnsupportedGlueVersionError(Exception):
@@ -75,7 +75,7 @@ class UnsupportedGlueVersionError(Exception):
 
 
 class UnsupportedWorkerArchError(Exception):
-    """``worker_arch`` is unsupported for the target Glue release.
+    """TOML ``worker-arch`` or CLI ``--worker-arch`` is unsupported.
 
     Attributes:
         glue_version: Target Glue version string.
@@ -331,6 +331,9 @@ def _as_table(value: object) -> dict[str, object] | None:
 def _normalize_legacy_glue_version(raw: dict[str, object]) -> None:
     """Migrate deprecated ``glue_version`` key to ``glue-version``.
 
+    Writes a deprecation warning to ``sys.stderr`` when ``glue_version`` is
+    present and does not conflict with ``glue-version``.
+
     Raises:
         JobConfigError: Both keys are set with different values or types.
 
@@ -355,6 +358,9 @@ def _normalize_legacy_glue_version(raw: dict[str, object]) -> None:
 
 def load_pyproject(project_dir: Path) -> GlueJobProject:
     """Load ``project_dir/pyproject.toml`` and resolve job configuration.
+
+    Writes a deprecation warning to ``sys.stderr`` when legacy
+    ``glue_version`` is used without conflicting with ``glue-version``.
 
     Args:
         project_dir: Directory containing the job ``pyproject.toml``.
