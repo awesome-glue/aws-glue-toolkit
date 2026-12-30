@@ -38,12 +38,12 @@ See [`pyproject.toml` Schema](schema.md) for defaults, ignored tables, and valid
 ## Layout & hygiene
 
 - **Prefer a `src/` layout over `source = "."`:** `gtk build` packs every `*.py` file under `source` (except `script`) into `dependencies.zip`. Using `source = "."` sweeps `tests/`, `conftest.py`, local `.venv/` directories, and scratch scripts into the archive deployed to every Glue worker.
-- **Keep folders clean:** `source`, `tests`, and local `file:` dependency folders are copied without default exclusions, so removing stale `.venv/`, caches, and scratch files keeps builds fast and `deps.tar` copies small.
+- **Keep folders clean:** `gtk` copies `source`, `tests`, and local `file:` folders with no default exclusions. Remove stale `.venv/`, caches, and scratch files for faster builds and smaller `deps.tar` copies.
 - **Be explicit:** set `glue-version`, `worker-arch`, and pinned direct dependencies in `pyproject.toml`, and use a matching host Python `major.minor` when running `gtk build --mode host`.
 
 ## Dependencies
 
-For every command, `gtk` combines `project.dependencies` and `tool.aws-glue-toolkit.dependencies` (in that order), validates each entry as a PEP 508 requirement, and applies the selected Glue release's preinstalled pins.
+For every command, `gtk` merges `project.dependencies` and `tool.aws-glue-toolkit.dependencies` in that order. It validates each entry as a PEP 508 requirement and applies the Glue release's preinstalled pins.
 
 ### Supported formats
 
@@ -64,15 +64,15 @@ Put relative `file:` paths under `[tool.aws-glue-toolkit].dependencies` so PEP 6
 - Relative `file:...` paths resolve from the job root (not your shell's current folder); absolute `file://...` URLs resolve directly.
 - Use the full directory path for local subfolders (for example `file:../monorepo/packages/shared-utils`). Existing `file:` directory URLs with `pip`'s `#subdirectory=<relpath>` fragment are also supported; other fragment parameters stay intact.
 - Missing paths and invalid `#subdirectory=` values stop with exit code `78` (see [Troubleshooting](troubleshooting/exit-78.md#invalid-file-or-subdirectory-path)).
-- **Host vs. Docker:** `gtk build --mode host` rewrites `file:` paths to absolute `file://` URIs. Docker commands (`build --mode container`, `run`, and `test`) copy local files and directories as-is into an ephemeral workspace without modifying host folders, with no default exclusions (keep local package folders clean of `.venv` or caches). Symlinks are dereferenced so links pointing outside the package folder are copied with their targets; broken or cyclic symlinks fail with exit code `78`, hard links are preserved, and special non-regular entries (FIFOs, sockets, device nodes) are skipped (see [Container paths in logs](test-and-run.md#container-paths-in-logs)).
+- **Host vs. Docker:** `gtk build --mode host` rewrites `file:` paths to absolute `file://` URIs. Docker commands copy local files and folders as-is into an ephemeral workspace, without modifying host folders or excluding files. Symlinks are dereferenced, so targets outside the package folder are copied too. Broken or cyclic symlinks fail with exit code `78`. Hard links are preserved. Special entries (FIFOs, sockets, device nodes) are skipped (see [Container paths in logs](test-and-run.md#container-paths-in-logs)).
 
 ### Version constraints
 
-List every dependency your job uses directly so future Glue upgrades do not remove or break your imports. During `test`, `run`, and `build`, `gtk` passes the selected Glue release's preinstalled pins to `pip` via `constraints.txt` — *except* packages you name directly, so your explicit pins win while unmentioned transitive packages stay aligned with Glue. See [Build & Deploy](build-and-deploy.md#output-archives) for which wheels are omitted from `gluewheels.zip`.
+List every dependency your job uses directly so future Glue upgrades do not break your imports. During `test`, `run`, and `build`, `gtk` passes the Glue release's pins to `pip` via `constraints.txt`. Packages you name directly are excluded so your pins win. Unmentioned transitive packages stay aligned with Glue. See [Build & Deploy](build-and-deploy.md#output-archives) for which wheels are omitted from `gluewheels.zip`.
 
 ### Private PyPI
 
-For Docker commands (`build --mode container`, `run`, and `test`), `gtk` reads your host pip configuration in standard override order and passes a filtered copy into the container — no extra flags needed.
+For Docker commands (`build --mode container`, `run`, and `test`), `gtk` reads your host pip configuration in standard override order. It passes a filtered copy into the container — no extra flags needed.
 
 ```ini
 [global]
@@ -83,8 +83,8 @@ cache-dir = /Users/dev/Library/Caches/pip
 cert = /etc/ssl/corporate-ca.pem
 ```
 
-All pip settings — such as `index-url`, `extra-index-url`, `trusted-host`, `timeout`, `cert`, and `client-cert` — transfer into the container except the 8 host-local keys listed below, and environment-variable settings (`:env:.`) are placed under `[global]`. The staged copy lives in an ephemeral temp directory (under a private `0o700` parent) and is removed when the command exits.
+All pip settings transfer into the container except the 8 host-local keys below. Examples include `index-url`, `extra-index-url`, `trusted-host`, `timeout`, `cert`, and `client-cert`. Environment-variable settings (`:env:.`) go under `[global]`. The staged copy lives under a private `0o700` temp parent and is removed when the command exits.
 
-When `cert` (a CA bundle file or directory) or `client-cert` (a PEM file) is configured, `gtk` copies it into the staged workspace under `/tmp/gtk-pip-work/certs/...` and rewrites the path in the container `pip.conf`. Missing, unreadable, or invalid cert paths (for example, a directory passed as `client-cert`) fail with exit code `65`.
+If `cert` or `client-cert` is set, `gtk` copies it to `/tmp/gtk-pip-work/certs/...` and rewrites the path in container `pip.conf`. `cert` accepts a CA file or directory; `client-cert` requires a PEM file. Missing, unreadable, or invalid paths fail with exit code `65`.
 
-These **8 host-local keys** are stripped so container `pip` does not fail on missing or conflicting host paths: `cache-dir`, `config-file`, `log`, `prefix`, `python`, `root`, `src`, and `target`.
+These **8 host-local keys** are stripped so container `pip` does not fail on host paths: `cache-dir`, `config-file`, `log`, `prefix`, `python`, `root`, `src`, and `target`.

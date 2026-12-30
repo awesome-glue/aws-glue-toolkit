@@ -20,7 +20,7 @@ tool.aws-glue-toolkit.glue-version: must be a string
 tool.aws-glue-toolkit.worker-arch: Input should be 'x86_64' or 'arm64'
 ```
 
-**Why:** A required field is missing or has the wrong TOML type (for example, unquoted `glue-version = 6.0`, a string instead of a list, or a non-table value for `[tool]` / `[tool.aws-glue-toolkit]`).
+**Why:** A required field is missing or has the wrong TOML type. Examples include unquoted `glue-version = 6.0`, a string instead of a list, or a non-table value for `[tool]` / `[tool.aws-glue-toolkit]`.
 
 **Fix:** Quote string values and match the types in [`pyproject.toml` Schema](../schema.md).
 
@@ -42,7 +42,7 @@ unsupported worker-arch 'arm64' for Glue 5.1 (supported: x86_64)
 
 **Why:** `tool.aws-glue-toolkit.worker-arch` or `--worker-arch` is valid (`"x86_64"` or `"arm64"`) but not supported by the selected `glue-version`.
 
-**Fix:** Use `"x86_64"` on Glue `5.0` and `5.1`, or switch `glue-version` to `"6.0"` for `"arm64"` (Graviton) workers. (Invalid strings passed to `--worker-arch` on the CLI, such as `amd64`, are rejected by `cyclopts` with exit code `1`.)
+**Fix:** Use `"x86_64"` on Glue `5.0` and `5.1`, or switch `glue-version` to `"6.0"` for `"arm64"` (Graviton) workers. Invalid CLI values for `--worker-arch` (such as `amd64`) are rejected by `cyclopts` with exit code `1`.
 
 ## Editable install rejected
 

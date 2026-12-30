@@ -21,9 +21,9 @@ hide:
 
 AWS Glue Toolkit provides the `gtk` CLI for developing, testing, and packaging AWS Glue 5.0+ jobs in Python. Instead of maintaining custom shell scripts and manual Docker commands, it handles the repetitive setup for you:
 
-- **One manifest:** Define job metadata, source layout, and dependencies once in `pyproject.toml` — no separate `requirements.txt` or packaging scripts.
-- **Glue runtime parity:** Automatically respects preinstalled AWS Glue 5.0+ pins, omits matching wheels from `gluewheels.zip`, and checks platform tags.
-- **Local Docker execution:** Runs `spark-submit` and `pytest` inside the official Glue image with your host `pip.conf` and local `file:` libraries.
+- **One manifest:** Define job metadata, source layout, and dependencies in `pyproject.toml` without separate `requirements.txt` files or packaging scripts.
+- **Glue runtime parity:** Applies preinstalled Glue pins as constraints for transitive packages, omits matching wheels from `gluewheels.zip`, and checks wheel compatibility.
+- **Local Docker execution:** Runs `spark-submit` and `pytest` inside the official Glue image using your host pip configuration and local `file:` libraries.
 
 ## How to install
 
@@ -55,6 +55,8 @@ flowchart LR
   Deploy -. "new version" .-> Configure
 ```
 
+A typical Glue job lifecycle runs in five steps:
+
 1. **Configure:** Declare job settings and dependencies once in `pyproject.toml`.
 2. **Test:** Run `gtk test .` to execute `pytest` inside the Glue Docker image.
 3. **Run:** Run `gtk run .` to smoke-test your entry script with `spark-submit`.
@@ -75,20 +77,20 @@ flowchart LR
 
     [Start in 3 minutes →](quickstart.md)
 
--   :lucide-scale: **Comparison**
+-   :lucide-settings: **Configure**
 
     ---
 
-    Skip shell scripts and per-minute DPU bills.
+    Set up `pyproject.toml`, local `file:` libs, constraints, and private PyPI.
 
-    [Compare approaches →](comparison.md)
+    [Configure a job →](configure.md)
 
--   :lucide-link: **Dependencies**
+-   :lucide-cpu: **Glue Runtimes**
 
     ---
 
-    Use local `file:` libs, constraints, and private PyPI.
+    Check supported Glue releases, Spark/Python versions, Graviton, and pins.
 
-    [Manage dependencies →](configure.md#dependencies)
+    [Browse runtimes →](runtimes.md)
 
 </div>

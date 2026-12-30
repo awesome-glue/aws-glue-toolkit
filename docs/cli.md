@@ -32,7 +32,7 @@ Runs your entry script with `spark-submit` inside the matching AWS Glue Docker i
 | `--worker-arch x86_64\|arm64` | Host native arch | Force Docker `--platform linux/amd64` (`x86_64`) or `linux/arm64` (`arm64`) |
 | `job args...` | *(none)* | Extra tokens (including `-` / `--` flags) passed to your script for `getResolvedOptions` |
 
-`gtk` adds `--JOB_NAME <project.name>` unless you pass `--JOB_NAME` or `--JOB_NAME=...` yourself. Container output streams unchanged; when `--worker-arch` is omitted on a host whose architecture differs from `pyproject.toml`'s `worker-arch`, `gtk` writes a one-line `Note:` to `stderr` before launching Docker.
+`gtk` adds `--JOB_NAME <project.name>` unless you pass `--JOB_NAME` or `--JOB_NAME=...` yourself. Container output streams unchanged. If you omit `--worker-arch` on a host that differs from `pyproject.toml`'s `worker-arch`, `gtk` writes a `Note:` to `stderr` before starting Docker.
 
 ## `gtk test`
 
@@ -44,10 +44,10 @@ Runs `python3 -m pytest` inside the matching AWS Glue Docker image. See [Test & 
 | `--worker-arch x86_64\|arm64` | Host native arch | Force Docker `--platform linux/amd64` (`x86_64`) or `linux/arm64` (`arm64`) |
 | `pytest args...` | *(configured `tests` dir)* | Extra tokens (including `-` / `--` flags) forwarded to `pytest` |
 
-If `pytest args` is empty or starts with `-`, `gtk` prepends your configured `tests` directory. If it starts with a path, that path replaces `tests` (the configured `tests` directory must still exist). `gtk` also passes `-o cache_dir=/tmp/gtk-pytest-cache` to avoid writing `.pytest_cache` on the host. Container output streams unchanged; when `--worker-arch` is omitted on a host whose architecture differs from `pyproject.toml`'s `worker-arch`, `gtk` writes a one-line `Note:` to `stderr` before launching Docker.
+If `pytest args` is empty or starts with `-`, `gtk` prepends your configured `tests` directory. If it starts with a path, that path replaces `tests` (the configured `tests` directory must still exist). `gtk` also passes `-o cache_dir=/tmp/gtk-pytest-cache` to avoid writing `.pytest_cache` on the host. Container output streams unchanged. If you omit `--worker-arch` on a host that differs from `pyproject.toml`'s `worker-arch`, `gtk` writes a `Note:` to `stderr` before starting Docker.
 
 !!! tip "Where to put flags"
-    `--mode` (on `build`) and `--worker-arch` (on `build`, `run`, and `test`) work before or after `JOB-DIR`. All other extra tokens on `run` and `test` — even flags starting with `-` — are forwarded directly to your script or `pytest` (use `--` if your script itself accepts `--worker-arch`).
+    `--mode` (on `build`) and `--worker-arch` (on `build`, `run`, and `test`) work before or after `JOB-DIR`. All other extra tokens on `run` and `test` go straight to your script or `pytest`, even flags starting with `-`. Use `--` if your script accepts `--worker-arch`.
 
 ## Exit codes
 
@@ -66,6 +66,6 @@ Failure codes follow the BSD `sysexits.h` convention (`64`–`78`):
 ### How container exits pass through (`run` and `test`)
 
 - **Signals (`>= 128`)** pass through directly (for example, `130` for Ctrl-C, or `132`/`139` on QEMU `SIGILL`/`SIGSEGV` crashes). On `build --mode container` (captured output), signal exits map to `65` instead of `69`.
-- **Docker CLI failures (`125`–`127`)** map to `69` when `container.py` never wrote `status.json` (for example, Docker daemon error or an image missing `python3`). Setup failures (`tar` / `pip`) returning `126` or `127` record `phase: "setup"` and map to `65`, while job / `pytest` exits of `126` or `127` record `phase: "target"` and pass through unchanged. When a cross-architecture `--platform` run fails on a recognized host, `gtk` appends a hint about QEMU emulation (or Rosetta on Apple Silicon for `linux/amd64`) or using a matching host.
+- **Docker CLI failures (`125`–`127`)** map to `69` when `container.py` never wrote `status.json`. This happens on Docker daemon errors or images missing `python3`. Setup failures (`tar` / `pip`) returning `126` or `127` record `phase: "setup"` and map to `65`. Job or `pytest` exits of `126` or `127` record `phase: "target"` and pass through unchanged. When a cross-architecture `--platform` run fails on a known host, `gtk` appends a hint about QEMU emulation or matching hosts. On Apple Silicon, Rosetta can run `linux/amd64`.
 - **Dependency install failures** map to `65`, so you can tell them apart from failing tests (`1`).
 - **Job or `pytest` exits** pass through unchanged once setup succeeds (for example, `pytest` `1` = test failure, `5` = no tests collected).
