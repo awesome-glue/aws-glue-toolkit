@@ -34,7 +34,7 @@ version = "0.1.0"
 dependencies = ["pandas>=2"]
 
 [tool.aws-glue-toolkit]
-glue_version = "6.0"
+glue-version = "6.0"
 source = "src"
 script = "__main__.py"
 tests = "tests"
@@ -58,11 +58,11 @@ Each job is a directory containing `pyproject.toml`. `gtk` reads the `[project]`
 | `project.name` | yes | — | Job name; used in artifact file names |
 | `project.version` | no | `0.0.0` | Job version; used in artifact file names |
 | `project.dependencies` | no | `[]` | Direct dependencies (PEP 508: PyPI, `file:`, Git) |
-| `tool.aws-glue-toolkit.glue_version` | yes | — | Glue release; bundled pins for `5.0`, `5.1`, and `6.0` |
+| `tool.aws-glue-toolkit.glue-version` | yes | — | Glue release; bundled pins for `5.0`, `5.1`, and `6.0` (deprecated `glue_version` accepted until `v0.8.0`) |
 | `tool.aws-glue-toolkit.source` | yes | — | Source directory, relative to the job root |
 | `tool.aws-glue-toolkit.script` | yes | — | Entry script, relative to `source` |
 | `tool.aws-glue-toolkit.tests` | no | `tests` | Test directory, relative to the job root |
-| `tool.aws-glue-toolkit.worker_arch` | no | release default | Target Glue worker CPU architecture (`"x86_64"` or `"arm64"`; `"x86_64"` for `5.0`/`5.1`/`6.0`, `"arm64"` supported on `6.0`) |
+| `tool.aws-glue-toolkit.worker-arch` | no | release default | Target Glue worker CPU architecture (`"x86_64"` or `"arm64"`; `"x86_64"` for `5.0`/`5.1`/`6.0`, `"arm64"` supported on `6.0`) |
 | `tool.aws-glue-toolkit.dependencies` | no | `[]` | Extra PEP 508 strings merged after `project.dependencies`; recommended for relative `file:` paths (supports `#subdirectory=`; local directories are staged into the container without modifying host source trees) |
 
 ## Commands

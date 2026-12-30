@@ -26,7 +26,7 @@ from enum import IntEnum
 from pathlib import Path
 from platform import machine
 from tomllib import TOMLDecodeError
-from typing import TYPE_CHECKING, Annotated, Literal, TypeVar
+from typing import TYPE_CHECKING, Annotated, Final, Literal, TypeVar
 
 from cyclopts import App, Parameter
 from pydantic import ValidationError
@@ -55,7 +55,7 @@ from aws_glue_toolkit.docker import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from aws_glue_toolkit.config import GlueCoreEngines, GlueJobProject
 
@@ -155,7 +155,7 @@ def _emit_arch_mismatch_notice(project_worker_arch: WorkerArch) -> None:
     if host_arch is not None and host_arch != project_worker_arch:
         msg = (
             f"Note: no --worker-arch passed (host is {host_arch}, "
-            f"project worker_arch is {project_worker_arch}); "
+            f"project worker-arch is {project_worker_arch}); "
             f"pass --worker-arch {project_worker_arch} for worker parity.\n"
         )
         _ = sys.stderr.write(msg)
@@ -179,6 +179,40 @@ def _emit_python_mismatch_notice(engines: GlueCoreEngines) -> None:
 # --- Command runners ---
 
 
+_VALIDATION_ERROR_MESSAGES: Final[Mapping[str, str]] = {
+    "missing": "missing required field",
+    "string_type": "must be a string",
+    "list_type": "must be a list",
+    "model_type": "must be a table",
+}
+
+
+def _format_validation_error(err: ValidationError) -> str:
+    """Format ``err`` as one plain line per TOML field without class names."""
+    lines: list[str] = []
+    for item in err.errors(include_url=False):
+        loc = ".".join(str(part) for part in item["loc"])
+        msg = _VALIDATION_ERROR_MESSAGES.get(item["type"], item["msg"])
+        lines.append(f"{loc}: {msg}" if loc else msg)
+    return "\n".join(lines)
+
+
+def _format_error(
+    err: Exception,
+    *,
+    target_arch: WorkerArch | None,
+) -> str:
+    """Render ``err`` as plain stderr text with optional Docker hint."""
+    if isinstance(err, ValidationError):
+        return _format_validation_error(err)
+    message = str(err)
+    if isinstance(err, DockerError) and target_arch is not None:
+        hint = _format_cross_arch_hint(target_arch)
+        if hint is not None:
+            return f"{message}\n{hint}"
+    return message
+
+
 def _call_with_error_handling(
     action: Callable[[], T],
     rules: Sequence[_ErrorRule],
@@ -195,11 +229,7 @@ def _call_with_error_handling(
         )
         if code is None:
             raise
-        message = str(err)
-        if isinstance(err, DockerError) and target_arch is not None:
-            hint = _format_cross_arch_hint(target_arch)
-            if hint is not None:
-                message = f"{message}\n{hint}"
+        message = _format_error(err, target_arch=target_arch)
         _ = sys.stderr.write(f"{message}\n")
         return int(code)
 
@@ -249,7 +279,9 @@ def _invoke_build(
 ) -> int:
     """Run ``build_job`` and print the output summary."""
     project_dir = build_job(job, mode=mode, target_arch=target_arch)
-    _ = sys.stdout.write(f"Wrote {target_arch} zip files to {project_dir}.\n")
+    _ = sys.stdout.write(
+        f"Wrote {target_arch} zip files to {project_dir.resolve()}.\n",
+    )
     return 0
 
 
@@ -263,7 +295,7 @@ def build(
             name="--mode",
             help=(
                 "host pip (default) or Glue container "
-                "(target worker_arch; needs Docker)."
+                "(target worker-arch; needs Docker)."
             ),
         ),
     ] = "host",
@@ -273,7 +305,7 @@ def build(
             name="--worker-arch",
             help=(
                 "Target Glue worker CPU architecture (x86_64|arm64); "
-                "defaults to pyproject.toml worker_arch."
+                "defaults to pyproject.toml worker-arch."
             ),
         ),
     ] = None,

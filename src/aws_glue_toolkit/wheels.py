@@ -282,7 +282,7 @@ def _platform_tag_error(
     expected = _expected_platform_desc(policy)
     return (
         f"wheel {wheel_name} has platform tag(s) {platforms}; "
-        f"expected {expected} for worker_arch={policy.target_arch!r} "
+        f"expected {expected} for worker-arch={policy.target_arch!r} "
         f"in --mode {mode}"
     )
 

@@ -1,6 +1,6 @@
 # Test & Run
 
-`gtk test` and `gtk run` execute inside the official AWS Glue Docker image matching your `glue_version` (Docker required). For full syntax, flags, and exit codes, see [CLI & Exit Codes](cli.md).
+`gtk test` and `gtk run` execute inside the official AWS Glue Docker image matching your `glue-version` (Docker required). For full syntax, flags, and exit codes, see [CLI & Exit Codes](cli.md).
 
 !!! note "No AWS credentials forwarded"
     `gtk` does not mount `~/.aws` or pass `AWS_*` environment variables into Docker. Keep unit tests and smoke runs free of live AWS calls.
@@ -43,9 +43,9 @@ gtk run . --JOB_NAME custom-job-run --DRY_RUN true
 | `--worker-arch x86_64` | `linux/amd64` | Verifying standard `x86_64` Glue workers |
 | `--worker-arch arm64` | `linux/arm64` | Verifying Glue `6.0` `.GRAVITON` workers |
 
-- When `--worker-arch` is omitted and your host architecture differs from `tool.aws-glue-toolkit.worker_arch` in `pyproject.toml`, `gtk` prints a one-line `Note:` to `stderr` before launching Docker reminding you to pass `--worker-arch <arch>` for worker parity.
+- When `--worker-arch` is omitted and your host architecture differs from `tool.aws-glue-toolkit.worker-arch` in `pyproject.toml`, `gtk` prints a one-line `Note:` to `stderr` before launching Docker reminding you to pass `--worker-arch <arch>` for worker parity.
 - Cross-architecture runs require QEMU emulation (or Rosetta on Apple Silicon for `linux/amd64`) or a matching host, and fail with exit code `69` if emulation is unavailable (no fallback to native).
-- In CI, pass `--worker-arch x86_64` or `--worker-arch arm64` explicitly to match `pyproject.toml` (changing `worker_arch` in `pyproject.toml` on Glue `6.0` does not fail a stale `--worker-arch` CI command).
+- In CI, pass `--worker-arch x86_64` or `--worker-arch arm64` explicitly to match `pyproject.toml` (changing `worker-arch` in `pyproject.toml` on Glue `6.0` does not fail a stale `--worker-arch` CI command).
 - On Docker engines using the classic image store (containerd image store disabled), pulling another architecture for the same multi-arch tag (such as `public.ecr.aws/glue/aws-glue-libs:6.0`) overwrites the local tag reference. Omitting `--platform` then reuses that cached wrong-arch image under QEMU (emitting Docker's platform-mismatch warning) instead of re-pulling native; run `docker pull --platform linux/<arch> <image>` to restore your native architecture. With containerd enabled, keeping both architectures roughly doubles image disk usage.
 
 ## Container paths in logs

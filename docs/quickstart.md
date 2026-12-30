@@ -23,7 +23,7 @@ Create a directory with a `pyproject.toml`, a `src/` folder for code, and a `tes
     dependencies = ["pandas>=2", "pydantic>=2"]
 
     [tool.aws-glue-toolkit]
-    glue_version = "6.0" # (1)!
+    glue-version = "6.0" # (1)!
     source = "src"
     script = "__main__.py"
     tests = "tests"

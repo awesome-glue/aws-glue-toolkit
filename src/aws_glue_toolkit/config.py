@@ -7,11 +7,12 @@ AWS Glue runtime metadata shipped at
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from importlib.resources import files
 from json import loads
 from tomllib import loads as load_toml
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -45,6 +46,10 @@ WHEEL_ARCH: Final[Mapping[WorkerArch, str]] = {
 
 _DEFAULT_PACKAGE_VERSION: Final[str] = "0.0.0"
 _DEFAULT_TESTS_DIR: Final[str] = "tests"
+_GLUE_VERSION_DEPRECATION: Final[str] = (
+    "Warning: 'glue_version' in [tool.aws-glue-toolkit] is deprecated and "
+    "will be removed in v0.8.0; rename it to 'glue-version'.\n"
+)
 
 # --- Errors ---
 
@@ -95,7 +100,7 @@ class UnsupportedWorkerArchError(Exception):
         self.supported_worker_arches = supported_worker_arches
         supported = ", ".join(supported_worker_arches)
         msg = (
-            f"unsupported worker_arch {worker_arch!r} for "
+            f"unsupported worker-arch {worker_arch!r} for "
             f"Glue {glue_version} (supported: {supported})"
         )
         super().__init__(msg)
@@ -231,11 +236,14 @@ class _AwsGlueToolkit(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    glue_version: str
+    glue_version: str = Field(validation_alias="glue-version")
     source: str
     script: str
     tests: str = _DEFAULT_TESTS_DIR
-    worker_arch: WorkerArch | None = None
+    worker_arch: WorkerArch | None = Field(
+        default=None,
+        validation_alias="worker-arch",
+    )
     dependencies: list[str] = Field(default_factory=list)
 
 
@@ -313,6 +321,38 @@ def _validate_job_layout(
     return source_dir, script_path
 
 
+def _as_table(value: object) -> dict[str, object] | None:
+    """Return ``value`` narrowed to a TOML table dict, or ``None``."""
+    if not isinstance(value, dict):
+        return None
+    return cast("dict[str, object]", value)
+
+
+def _normalize_legacy_glue_version(raw: dict[str, object]) -> None:
+    """Migrate deprecated ``glue_version`` key to ``glue-version``.
+
+    Raises:
+        JobConfigError: Both keys are set with different values or types.
+
+    """
+    tool = _as_table(raw.get("tool"))
+    toolkit = None if tool is None else _as_table(tool.get("aws-glue-toolkit"))
+    if toolkit is None or "glue_version" not in toolkit:
+        return
+    legacy = toolkit["glue_version"]
+    if "glue-version" in toolkit:
+        current = toolkit["glue-version"]
+        if type(legacy) is not type(current) or legacy != current:
+            msg = (
+                "conflicting 'glue-version' and deprecated 'glue_version' "
+                "in [tool.aws-glue-toolkit]; keep only 'glue-version'"
+            )
+            raise JobConfigError(msg)
+    else:
+        toolkit["glue-version"] = legacy
+    _ = sys.stderr.write(_GLUE_VERSION_DEPRECATION)
+
+
 def load_pyproject(project_dir: Path) -> GlueJobProject:
     """Load ``project_dir/pyproject.toml`` and resolve job configuration.
 
@@ -327,14 +367,18 @@ def load_pyproject(project_dir: Path) -> GlueJobProject:
         OSError: ``pyproject.toml`` could not be read.
         TOMLDecodeError: TOML syntax error.
         pydantic.ValidationError: Document failed schema validation.
-        JobConfigError: ``source`` directory or entry ``script`` is missing.
-        UnsupportedGlueVersionError: No bundled metadata for ``glue_version``.
-        UnsupportedWorkerArchError: ``worker_arch`` is not supported for
-            ``glue_version``.
+        JobConfigError: ``source`` directory or entry ``script`` is missing,
+            or ``glue-version`` and deprecated ``glue_version`` conflict.
+        UnsupportedGlueVersionError: No bundled metadata for
+            ``glue-version``.
+        UnsupportedWorkerArchError: ``worker-arch`` is not supported for
+            ``glue-version``.
 
     """
     text = (project_dir / "pyproject.toml").read_text(encoding="utf-8")
-    parsed = _PyProject.model_validate(load_toml(text))
+    raw = load_toml(text)
+    _normalize_legacy_glue_version(raw)
+    parsed = _PyProject.model_validate(raw)
     toolkit = parsed.tool.aws_glue_toolkit
     source_dir, script_path = _validate_job_layout(project_dir, toolkit)
     runtime = _load_runtime(toolkit.glue_version)

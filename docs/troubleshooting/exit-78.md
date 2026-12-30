@@ -1,6 +1,28 @@
 # Exit `78` — Config & specs
 
-`pyproject.toml` validation, job layout checks, `glue_version`, or dependency specs failed. For all exit codes, see [CLI & Exit Codes](../cli.md#exit-codes).
+`pyproject.toml` validation, job layout checks, `glue-version`, or dependency specs failed. For all exit codes, see [CLI & Exit Codes](../cli.md#exit-codes).
+
+## Conflicting `glue-version` and deprecated `glue_version`
+
+```text
+conflicting 'glue-version' and deprecated 'glue_version' in [tool.aws-glue-toolkit]; keep only 'glue-version'
+```
+
+**Why:** Both `glue-version` and deprecated `glue_version` (scheduled for removal in `v0.8.0`) are set to different values or types.
+
+**Fix:** Remove `glue_version` and keep only `glue-version`.
+
+## Missing fields or wrong field types
+
+```text
+tool.aws-glue-toolkit.glue-version: missing required field
+tool.aws-glue-toolkit.glue-version: must be a string
+tool.aws-glue-toolkit.worker-arch: Input should be 'x86_64' or 'arm64'
+```
+
+**Why:** A required field is missing or has the wrong TOML type (for example, unquoted `glue-version = 6.0`, a string instead of a list, or a non-table value for `[tool]` / `[tool.aws-glue-toolkit]`).
+
+**Fix:** Quote string values and match the types in [`pyproject.toml` Schema](../schema.md).
 
 ## Unsupported Glue version
 
@@ -12,15 +34,15 @@ unsupported glue version: '4.0'
 
 **Fix:** Use a bundled AWS Glue 5.0+ release listed in [Glue Runtimes](../runtimes.md).
 
-## Unsupported `worker_arch`
+## Unsupported `worker-arch`
 
 ```text
-unsupported worker_arch 'arm64' for Glue 5.1 (supported: x86_64)
+unsupported worker-arch 'arm64' for Glue 5.1 (supported: x86_64)
 ```
 
-**Why:** `tool.aws-glue-toolkit.worker_arch` or `--worker-arch` is valid (`"x86_64"` or `"arm64"`) but not supported by the selected `glue_version`.
+**Why:** `tool.aws-glue-toolkit.worker-arch` or `--worker-arch` is valid (`"x86_64"` or `"arm64"`) but not supported by the selected `glue-version`.
 
-**Fix:** Use `"x86_64"` on Glue `5.0` and `5.1`, or switch `glue_version` to `"6.0"` for `"arm64"` (Graviton) workers. (Invalid strings passed to `--worker-arch` on the CLI, such as `amd64`, are rejected by `cyclopts` with exit code `1`.)
+**Fix:** Use `"x86_64"` on Glue `5.0` and `5.1`, or switch `glue-version` to `"6.0"` for `"arm64"` (Graviton) workers. (Invalid strings passed to `--worker-arch` on the CLI, such as `amd64`, are rejected by `cyclopts` with exit code `1`.)
 
 ## Editable install rejected
 

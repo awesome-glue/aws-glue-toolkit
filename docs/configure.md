@@ -15,8 +15,8 @@ dependencies = [
 ]
 
 [tool.aws-glue-toolkit]
-glue_version = "6.0" # (3)!
-worker_arch = "arm64" # (4)!
+glue-version = "6.0" # (3)!
+worker-arch = "arm64" # (4)!
 source = "src" # (5)!
 script = "__main__.py" # (6)!
 tests = "tests"
@@ -34,6 +34,12 @@ dependencies = [
 7. Relative `file:` paths resolve from the job root and are copied into Docker without modifying host folders.
 
 See [`pyproject.toml` Schema](schema.md) for defaults, ignored tables, and validation rules.
+
+## Layout & hygiene
+
+- **Prefer a `src/` layout over `source = "."`:** `gtk build` packs every `*.py` file under `source` (except `script`) into `dependencies.zip`. Using `source = "."` sweeps `tests/`, `conftest.py`, local `.venv/` directories, and scratch scripts into the archive deployed to every Glue worker.
+- **Keep folders clean:** `source`, `tests`, and local `file:` dependency folders are copied without default exclusions, so removing stale `.venv/`, caches, and scratch files keeps builds fast and `deps.tar` copies small.
+- **Be explicit:** set `glue-version`, `worker-arch`, and pinned direct dependencies in `pyproject.toml`, and use a matching host Python `major.minor` when running `gtk build --mode host`.
 
 ## Dependencies
 

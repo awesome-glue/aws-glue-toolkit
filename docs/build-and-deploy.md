@@ -13,7 +13,7 @@ Pick where `pip` resolves and builds wheels:
     1. Rewrites any `file:` paths to absolute host `file://` URIs.
     2. Builds wheels for direct path or Git dependencies.
     3. Resolves transitive dependencies with Glue constraints.
-    4. Downloads binary wheels matching the target `worker_arch` (`x86_64` or `aarch64`), all compatible `manylinux` tags up to the release's `glibc` (`2.34` — contiguous `manylinux_2_34_*` down to `manylinux_2_17_*`, plus `manylinux2014_*`, and `manylinux2010_x86_64`/`manylinux1_x86_64` on `x86_64`), and the target Python version.
+    4. Downloads binary wheels matching the target `worker-arch` (`x86_64` or `aarch64`), all compatible `manylinux` tags up to the release's `glibc` (`2.34` — contiguous `manylinux_2_34_*` down to `manylinux_2_17_*`, plus `manylinux2014_*`, and `manylinux2010_x86_64`/`manylinux1_x86_64` on `x86_64`), and the target Python version.
     5. Falls back to downloading the sdist and building a wheel locally if no matching binary wheel exists.
 
     **Use when:** your dependencies are pure Python or already publish compatible `manylinux` wheels for the target architecture, and you want fast local or CI builds.
@@ -23,7 +23,7 @@ Pick where `pip` resolves and builds wheels:
 
 === "--mode container"
 
-    Runs `python3 -m pip wheel` inside the official AWS Glue Docker image matching `--worker-arch` (or `pyproject.toml`'s `worker_arch`):
+    Runs `python3 -m pip wheel` inside the official AWS Glue Docker image matching `--worker-arch` (or `pyproject.toml`'s `worker-arch`):
 
     1. Snapshots your host `pip.conf` and stages local `file:` dependencies.
     2. Launches the target Glue image with `--platform linux/amd64` (`x86_64`) or `--platform linux/arm64` (`arm64`) and a writable staging directory (see [Container paths in logs](test-and-run.md#container-paths-in-logs)).
@@ -33,14 +33,14 @@ Pick where `pip` resolves and builds wheels:
 
 ## Target architecture (`--worker-arch`)
 
-`gtk build` resolves the target architecture from `--worker-arch x86_64|arm64`, falling back to `tool.aws-glue-toolkit.worker_arch` in `pyproject.toml` (and then the Glue release default: `"x86_64"` for `5.0`, `5.1`, and `6.0`). Passing `arm64` for Glue `5.0` or `5.1` exits with code `78`.
+`gtk build` resolves the target architecture from `--worker-arch x86_64|arm64`, falling back to `tool.aws-glue-toolkit.worker-arch` in `pyproject.toml` (and then the Glue release default: `"x86_64"` for `5.0`, `5.1`, and `6.0`). Passing `arm64` for Glue `5.0` or `5.1` exits with code `78`.
 
 !!! warning "Overwriting `.gluewheels.zip` when building both architectures"
     Output filenames stay `{name}-{version}.gluewheels.zip` without an architecture suffix. If you build both `x86_64` and `arm64` in the same directory, move or rename the first archive before running the second build.
 
 ## Wheel portability checks
 
-Before omitting Glue-pinned packages or creating `gluewheels.zip`, `gtk` checks that `wheels/` contains only valid `*.whl` files and validates every wheel's tags and `Requires-Python` metadata against the target `worker_arch`, `glibc` cap (`<= 2.34` on Glue `5.0`, `5.1`, and `6.0`), and Glue Python version (checked as `major.minor.0`):
+Before omitting Glue-pinned packages or creating `gluewheels.zip`, `gtk` checks that `wheels/` contains only valid `*.whl` files and validates every wheel's tags and `Requires-Python` metadata against the target `worker-arch`, `glibc` cap (`<= 2.34` on Glue `5.0`, `5.1`, and `6.0`), and Glue Python version (checked as `major.minor.0`):
 
 - **Wheel-only directory:** non-`.whl` files or subdirectories fail with exit code `65`.
 - **Joint tag check:** at least one `(interpreter, abi, platform)` tag must match both the target Glue Python/ABI (`cp<XY>`, `abi3`, `py3`, etc.) and an allowed platform tag below:
@@ -62,6 +62,9 @@ Both files are written directly next to `pyproject.toml`:
 
 - **Attach to:** `--extra-py-files`
 - **Contains:** every `*.py` file under `source` (keeping relative paths), **except** the entry script.
+
+!!! warning "Avoid `source = \".\"`"
+    Setting `source = "."` sweeps `tests/`, `conftest.py`, and any local `.venv/` into `dependencies.zip`. See [Layout & hygiene](configure.md#layout-hygiene).
 
 ### `{name}-{version}.gluewheels.zip`
 
