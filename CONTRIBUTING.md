@@ -75,12 +75,15 @@ The stable interface is the **`gtk` command-line interface**. The README documen
 
 ## Making changes
 
-1. Edit code under `src/aws_glue_toolkit/`.
-2. Run lint and formatting checks across all files:
+1. Edit code under `src/aws_glue_toolkit/` and add or update tests under `tests/`.
+2. Run tests and lint/formatting checks:
 
    ```bash
+   just test
    just lint
    ```
+
+   If you do not use `just`, run `uv run --group dev pytest -v` and `uv run pre-commit run --all-files`. Docker tests are skipped by default; run them with `just test -m docker`.
 
 3. If you changed user-facing behavior, update [README.md](README.md) and the affected pages under `docs/` (including [docs/runtimes.md](docs/runtimes.md) when adding a new Glue release). For advanced or niche behavior that does not belong in the docs, describe it in the commit message or pull request body.
 4. Open a pull request with a small, focused diff.
@@ -105,7 +108,7 @@ docs: clarify GlueRuntimeMetadata in docstrings
 ## Pull requests
 
 - Keep diffs focused on one concern.
-- Ensure pre-commit passes before you request review.
+- Ensure tests and pre-commit pass before you request review.
 - Use a [Conventional Commits](https://www.conventionalcommits.org/) subject line for the pull request title when possible.
 
 ## Code of conduct

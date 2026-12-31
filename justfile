@@ -13,6 +13,10 @@ init:
     uv sync --group dev
     uv run pre-commit install
 
+# Run pytest suite (e.g. `just test` or `just test -k wheel`).
+test *ARGS="-v":
+    uv run --group dev pytest {{ARGS}}
+
 # Run pre-commit hooks on all or specified files (e.g. `just lint` or `just lint ruff-check`).
 lint *ARGS="--all-files":
     uv run pre-commit run {{ARGS}}
