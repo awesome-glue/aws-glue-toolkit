@@ -56,6 +56,7 @@ gtk = "aws_glue_toolkit.cli:app"
 [dependency-groups]
 dev = [
   "pre-commit",
+  "pytest>=8,<10",
 ]
 
 # ============================================================================
@@ -91,6 +92,25 @@ convention = "google"
 
 [tool.ruff.lint.pylint]
 max-statements = 15
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = [
+  "D100",    # Test filenames describe the module under test
+  "D103",    # Test names describe behavior
+  "INP001",  # tests/ is not an importable package
+  "PLR2004", # Literal expectations are clearer in assertions
+  "S101",    # pytest uses assert statements
+]
+
+# ============================================================================
+# Testing
+# ============================================================================
+
+[tool.pytest.ini_options]
+addopts = "-m 'not docker'"
+markers = [
+  "docker: tests that run gtk against official AWS Glue Docker images",
+]
 
 # ============================================================================
 # Type Checking
@@ -173,7 +193,7 @@ reportUnusedCallResult = "error"
 # ============================================================================
 
 [tool.bandit]
-exclude_dirs = ["site", "docs"]
+exclude_dirs = ["site", "docs", "tests"]
 
 [tool.bandit.try_except_pass]
 check_typed_exception = true

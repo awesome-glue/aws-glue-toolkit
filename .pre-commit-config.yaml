@@ -85,6 +85,7 @@ repos:
           - cyclopts>=4,<5
           - packaging>=24,<28
           - pydantic>=2,<3
+          - pytest>=8,<10
 
   - repo: https://github.com/pre-commit/mirrors-mypy
     rev: v2.5.0
@@ -94,6 +95,7 @@ repos:
           - cyclopts>=4,<5
           - packaging>=24,<28
           - pydantic>=2,<3
+          - pytest>=8,<10
 
   # -------------------------------------------------------------------------
   # Security Analysis & SAST
