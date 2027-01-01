@@ -12,7 +12,7 @@ from io import StringIO
 from pathlib import Path
 from shutil import Error as ShutilError, copyfile, copytree
 from stat import S_IWUSR
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from aws_glue_toolkit.dependencies import PipError
 
@@ -72,12 +72,17 @@ def _load_host_pip_settings() -> dict[str, object]:
         configuration.load()
     except (ConfigurationFileCouldNotBeLoaded, ConfigurationError) as err:
         raise PipError(str(err)) from err
-    return {
-        key: value
-        for variant in OVERRIDE_ORDER
-        for bucket in configuration.get_values_in_config(variant).values()
-        for key, value in bucket.items()
-    }
+    settings: dict[str, object] = {}
+    for variant in OVERRIDE_ORDER:
+        values = configuration.get_values_in_config(variant)
+        for key, value in values.items():
+            # Older pip (e.g. 22.2) stores flat {option: value}; newer pip
+            # nests values by config source.
+            if isinstance(value, dict):
+                settings.update(cast("dict[str, object]", value))
+            else:
+                settings[key] = value
+    return settings
 
 
 def _filter_pip_sections() -> dict[str, dict[str, str]]:
