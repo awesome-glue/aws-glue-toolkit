@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from configparser import ConfigParser
-from os import mkfifo
+from os import devnull, environ, mkfifo
 from stat import S_IMODE, S_IRUSR, S_IWUSR, S_IXUSR
 from tarfile import open as tarfile_open
 from typing import TYPE_CHECKING
@@ -41,11 +41,12 @@ _SKIPPED_KEYS = (
 
 def _set_pip_env(
     monkeypatch: pytest.MonkeyPatch,
-    conf_path: Path,
+    conf_path: Path | str,
 ) -> None:
+    for key in list(environ):
+        if key.startswith("PIP_"):
+            monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("PIP_CONFIG_FILE", str(conf_path))
-    monkeypatch.delenv("PIP_INDEX_URL", raising=False)
-    monkeypatch.delenv("PIP_CERT", raising=False)
 
 
 def _isolate_pip_conf(
@@ -137,14 +138,19 @@ def test_prepare_pip_config_env_override_and_empty(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _set_pip_env(monkeypatch, devnull)
+    assert prepare_pip_config(work_mount=_WORK_MOUNT) == ("", [])
+
     empty_conf = tmp_path / "empty.conf"
     _ = empty_conf.write_text(
         "[global]\ncache-dir = /host/cache\n",
         encoding="utf-8",
     )
     _set_pip_env(monkeypatch, empty_conf)
-    assert prepare_pip_config(work_mount=_WORK_MOUNT) == ("", [])
+    ini, _ = prepare_pip_config(work_mount=_WORK_MOUNT)
+    assert "cache-dir" not in ini
 
+    _set_pip_env(monkeypatch, devnull)
     monkeypatch.setenv("PIP_INDEX_URL", "https://codeartifact.example/simple")
     ini, copies = prepare_pip_config(work_mount=_WORK_MOUNT)
     assert copies == []

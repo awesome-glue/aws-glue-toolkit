@@ -110,13 +110,13 @@ jobs:
 
       - name: Test built wheel (offline)
         env:
-          PIP_REQUIREMENT: ${{ matrix.pip }}
+          INSTALL_PIP: ${{ matrix.pip }}
         run: |
           uv build --wheel
           venv_dir="$RUNNER_TEMP/venv"
           uv venv "$venv_dir"
           uv pip install --python "$venv_dir/bin/python" \
-            dist/*.whl "pytest>=8,<10" "$PIP_REQUIREMENT"
+            dist/*.whl "pytest>=8,<10" "$INSTALL_PIP"
           "$venv_dir/bin/pytest" -v
 
   test-docker:
