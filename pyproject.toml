@@ -9,19 +9,24 @@ build-backend = "uv_build"
 [project]
 name = "aws-glue-toolkit"
 version = "0.6.0"
-description = "A streamlined CLI utility designed to simplify the AWS Glue development lifecycle."
+description = "Build validated gluewheels.zip packages and run pytest locally for AWS Glue 5.0, 5.1, and 6.0 (x86_64 and Graviton arm64)."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "HH-MWB", email = "h.hong@mail.com" }]
 keywords = [
+  "additional-python-modules",
+  "arm64",
   "aws",
   "cli",
   "docker",
   "etl",
   "glue",
+  "graviton",
+  "pytest",
   "spark",
+  "wheels",
 ]
 classifiers = [
   "Development Status :: 3 - Alpha",
