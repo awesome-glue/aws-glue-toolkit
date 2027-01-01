@@ -19,6 +19,21 @@ nav = [
     { "Test & Run" = "test-and-run.md" },
     { "Build & Deploy" = "build-and-deploy.md" },
   ] },
+  { "Guides" = [
+    { "Setup" = [
+      { "Existing Repo" = "guides/existing-repo.md" },
+      { "Private PyPI" = "guides/private-pypi.md" },
+      { "Graviton (arm64)" = "guides/graviton.md" },
+    ] },
+    { "CI & Checks" = [
+      { "Pre-commit" = "guides/pre-commit.md" },
+      { "GitHub Actions" = "guides/github-actions.md" },
+    ] },
+    { "IaC Packaging" = [
+      { "AWS CDK" = "guides/cdk.md" },
+      { "Terraform" = "guides/terraform.md" },
+    ] },
+  ] },
   { "Reference" = [
     { "pyproject.toml Schema" = "schema.md" },
     { "CLI & Exit Codes" = "cli.md" },

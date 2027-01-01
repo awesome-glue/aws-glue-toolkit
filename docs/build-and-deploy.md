@@ -35,7 +35,7 @@ Pick where `pip` resolves and builds wheels:
 
 `gtk build` resolves the target architecture in order: `--worker-arch`, then `tool.aws-glue-toolkit.worker-arch`, then the Glue release default (`"x86_64"` for `5.0`, `5.1`, and `6.0`). Passing `arm64` for Glue `5.0` or `5.1` exits with code `78`.
 
-!!! warning "Overwriting `.gluewheels.zip` when building both architectures"
+!!! warning "Overwriting `gluewheels.zip` when building both architectures"
     Output filenames stay `{name}-{version}.gluewheels.zip` without an architecture suffix. If you build both `x86_64` and `arm64` in the same directory, move or rename the first archive before running the second build.
 
 ## Wheel portability checks
@@ -96,3 +96,5 @@ Upload the entry script and both zip archives to Amazon S3, then point your Glue
 | `--additional-python-modules` | `s3://<bucket>/<prefix>/{name}-{version}.gluewheels.zip` |
 
 See AWS's documentation on [using Python libraries with AWS Glue](https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-python-libraries.html) for S3 URI formatting details.
+
+For **existing-repo**, **Private PyPI**, **Graviton (`arm64`)**, **pre-commit**, **GitHub Actions**, **AWS CDK**, and **Terraform** workflows, see the [Guides](guides/existing-repo.md) section.
