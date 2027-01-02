@@ -75,7 +75,7 @@ A typical Glue job lifecycle runs in five steps:
 
     Test, run, and build your first job end to end.
 
-    [Start in 3 minutes →](quickstart.md)
+    [Start in 3 minutes →](lifecycle/quickstart.md)
 
 -   :lucide-settings: **Configure**
 
@@ -83,7 +83,7 @@ A typical Glue job lifecycle runs in five steps:
 
     Set up `pyproject.toml`, local `file:` libs, constraints, and private PyPI.
 
-    [Configure a job →](configure.md)
+    [Configure a job →](lifecycle/configure.md)
 
 -   :lucide-cpu: **Glue Runtimes**
 
@@ -91,6 +91,6 @@ A typical Glue job lifecycle runs in five steps:
 
     Check supported Glue releases, Spark/Python versions, Graviton, and pins.
 
-    [Browse runtimes →](runtimes.md)
+    [Browse runtimes →](reference/runtimes.md)
 
 </div>

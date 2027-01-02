@@ -55,7 +55,7 @@ Install [Docker](https://docs.docker.com/get-docker/) for `run`, `test`, and `bu
 
 ## Usage
 
-A Glue job is a directory with a `pyproject.toml` and a source tree (see [Quickstart](https://awesome-glue.github.io/aws-glue-toolkit/quickstart/) for copy-paste starter files):
+A Glue job is a directory with a `pyproject.toml` and a source tree (see [Quickstart](https://awesome-glue.github.io/aws-glue-toolkit/lifecycle/quickstart/) for copy-paste starter files):
 
 ```text
 my-glue-job/
@@ -101,12 +101,12 @@ Each job directory must contain `pyproject.toml`. `gtk` reads only the fields be
 | `project.name` | yes | — | Job name; sets artifact names and default `--JOB_NAME` |
 | `project.version` | no | `0.0.0` | Job version; sets artifact names |
 | `project.dependencies` | no | `[]` | Direct PEP 508 dependencies (PyPI, `file:`, Git) |
-| `tool.aws-glue-toolkit.glue-version` | yes | — | Target Glue release: `5.0`, `5.1`, or `6.0` ([Glue Runtimes](https://awesome-glue.github.io/aws-glue-toolkit/runtimes/); deprecated `glue_version` accepted until `v0.8.0`) |
+| `tool.aws-glue-toolkit.glue-version` | yes | — | Target Glue release: `5.0`, `5.1`, or `6.0` ([Glue Runtimes](https://awesome-glue.github.io/aws-glue-toolkit/reference/runtimes/); deprecated `glue_version` accepted until `v0.8.0`) |
 | `tool.aws-glue-toolkit.source` | yes | — | Source directory, relative to the job root |
 | `tool.aws-glue-toolkit.script` | yes | — | Entry script, relative to `source` |
 | `tool.aws-glue-toolkit.tests` | no | `tests` | Test directory, relative to the job root |
 | `tool.aws-glue-toolkit.worker-arch` | no | release default | Worker CPU architecture: `x86_64` (`5.0`, `5.1`, `6.0`) or `arm64` (`6.0` only) |
-| `tool.aws-glue-toolkit.dependencies` | no | `[]` | Extra PEP 508 specs merged after `project.dependencies`; recommended for relative `file:` paths (see [Configure](https://awesome-glue.github.io/aws-glue-toolkit/configure/)) |
+| `tool.aws-glue-toolkit.dependencies` | no | `[]` | Extra PEP 508 specs merged after `project.dependencies`; recommended for relative `file:` paths (see [Configure](https://awesome-glue.github.io/aws-glue-toolkit/lifecycle/configure/)) |
 
 ## Commands
 
@@ -141,7 +141,7 @@ Failure codes follow the BSD `sysexits` convention (64–78):
 | 70 | Host zip or packaging failure (`build` only) |
 | 78 | Invalid `pyproject.toml`, job layout, `glue-version`, `worker-arch`, or dependency spec |
 
-Exit code `0` means success. Exit code `1` covers unhandled errors, CLI parse errors, and failing tests. In `run` and `test`, container exit codes and signals (`>= 128`) pass through after setup succeeds. See [CLI & Exit Codes](https://awesome-glue.github.io/aws-glue-toolkit/cli/#exit-codes) for full details.
+Exit code `0` means success. Exit code `1` covers unhandled errors, CLI parse errors, and failing tests. In `run` and `test`, container exit codes and signals (`>= 128`) pass through after setup succeeds. See [CLI & Exit Codes](https://awesome-glue.github.io/aws-glue-toolkit/reference/cli/#exit-codes) for full details.
 
 ## License
 

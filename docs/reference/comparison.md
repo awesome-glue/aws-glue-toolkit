@@ -24,7 +24,7 @@ How `gtk` compares with common AWS Glue workflows — where each option fits bes
 
 ## What `gtk` does not do
 
-- **No AWS deployment or IaC:** `gtk` produces local zip files only. Upload them to S3 and wire job parameters with your own CI/CD or IaC tool (see [Build & Deploy](build-and-deploy.md#deploying-to-aws-glue)).
+- **No AWS deployment or IaC:** `gtk` produces local zip files only. Upload them to S3 and wire job parameters with your own CI/CD or IaC tool (see [Build & Deploy](../lifecycle/build-and-deploy.md#deploying-to-aws-glue)).
 - **No AWS credential forwarding:** `gtk run` and `gtk test` do not mount `~/.aws` or pass `AWS_*` variables into Docker.
 - **No custom Docker flags or mounts:** `gtk` runs a fixed `docker run` command with no extra `-e`, `-v`, or network flag passthrough.
 - **No AWS Glue versions before 5.0:** `gtk` targets AWS Glue 5.0+ releases only (see [Glue Runtimes](runtimes.md)).

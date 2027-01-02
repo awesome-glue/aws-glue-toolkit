@@ -26,7 +26,7 @@ jobs:
         run: uvx aws-glue-toolkit test my-glue-job --worker-arch x86_64
 ```
 
-Pass `--worker-arch` explicitly in CI. This keeps runs pinned to your target worker architecture. See [Test & Run](../test-and-run.md#-worker-arch-host-native-vs-glue-worker-architecture).
+Pass `--worker-arch` explicitly in CI. This keeps runs pinned to your target worker architecture. See [Test & Run](../lifecycle/test-and-run.md#-worker-arch-host-native-vs-glue-worker-architecture).
 
 ## Packaging and deployment
 

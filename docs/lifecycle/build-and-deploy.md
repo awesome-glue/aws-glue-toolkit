@@ -1,6 +1,6 @@
 # Build & Deploy
 
-Once your tests pass locally, `gtk build` turns your job into the exact two zip archives AWS Glue expects. For syntax, flags, and exit codes, see [CLI & Exit Codes](cli.md#gtk-build).
+Once your tests pass locally, `gtk build` turns your job into the exact two zip archives AWS Glue expects. For syntax, flags, and exit codes, see [CLI & Exit Codes](../reference/cli.md#gtk-build).
 
 ## Host vs container builds
 
@@ -76,7 +76,7 @@ Both files are written directly next to `pyproject.toml`:
             - :lucide-file-text: `requirements.txt` — sorted `name==version` list of kept wheels (empty when every wheel is omitted)
             - :lucide-package: `*.whl` — wheels not matching Glue's preinstalled pins
 
-After checking portability, `gtk` drops any wheel whose canonicalized name (PEP 503) and exact version match the target Glue release (see [Glue Runtimes](runtimes.md)).
+After checking portability, `gtk` drops any wheel whose canonicalized name (PEP 503) and exact version match the target Glue release (see [Glue Runtimes](../reference/runtimes.md)).
 
 !!! example "Overriding a Glue pin"
     Glue 6.0 pins `pandas==2.3.3` and `numpy==2.4.4`. Because every directly declared package is dropped from `constraints.txt` regardless of its version specifier:
@@ -97,4 +97,4 @@ Upload the entry script and both zip archives to Amazon S3, then point your Glue
 
 See AWS's documentation on [using Python libraries with AWS Glue](https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-python-libraries.html) for S3 URI formatting details.
 
-For **existing-repo**, **Private PyPI**, **Graviton (`arm64`)**, **pre-commit**, **GitHub Actions**, **AWS CDK**, and **Terraform** workflows, see the [Guides](guides/existing-repo.md) section.
+For **existing-repo**, **Private PyPI**, **Graviton (`arm64`)**, **pre-commit**, **GitHub Actions**, **AWS CDK**, and **Terraform** workflows, see the [Guides](../guides/existing-repo.md) section.

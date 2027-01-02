@@ -42,4 +42,4 @@ gtk build . --worker-arch arm64
 mv orders-etl-0.1.0.gluewheels.zip orders-etl-0.1.0-arm64.gluewheels.zip
 ```
 
-See [Glue Runtimes](../runtimes.md#docker-images-platforms) for supported `manylinux` `aarch64` tags.
+See [Glue Runtimes](../reference/runtimes.md#docker-images-platforms) for supported `manylinux` `aarch64` tags.

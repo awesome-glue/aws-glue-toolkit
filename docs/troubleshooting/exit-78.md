@@ -1,6 +1,6 @@
 # Exit `78` — Config & specs
 
-`pyproject.toml` validation, job layout checks, `glue-version`, or dependency specs failed. For all exit codes, see [CLI & Exit Codes](../cli.md#exit-codes).
+`pyproject.toml` validation, job layout checks, `glue-version`, or dependency specs failed. For all exit codes, see [CLI & Exit Codes](../reference/cli.md#exit-codes).
 
 ## Conflicting `glue-version` and deprecated `glue_version`
 
@@ -22,7 +22,7 @@ tool.aws-glue-toolkit.worker-arch: Input should be 'x86_64' or 'arm64'
 
 **Why:** A required field is missing or has the wrong TOML type. Examples include unquoted `glue-version = 6.0`, a string instead of a list, or a non-table value for `[tool]` / `[tool.aws-glue-toolkit]`.
 
-**Fix:** Quote string values and match the types in [`pyproject.toml` Schema](../schema.md).
+**Fix:** Quote string values and match the types in [`pyproject.toml` Schema](../reference/schema.md).
 
 ## Unsupported Glue version
 
@@ -32,7 +32,7 @@ unsupported glue version: '4.0'
 
 **Why:** There is no bundled Glue release for that version string.
 
-**Fix:** Use a bundled AWS Glue 5.0+ release listed in [Glue Runtimes](../runtimes.md).
+**Fix:** Use a bundled AWS Glue 5.0+ release listed in [Glue Runtimes](../reference/runtimes.md).
 
 ## Unsupported `worker-arch`
 

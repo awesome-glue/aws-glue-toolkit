@@ -18,7 +18,7 @@ source = "src"
 script = "main.py"
 ```
 
-Put relative `file:` entries under `[tool.aws-glue-toolkit].dependencies`. See [Local libraries](../configure.md#local-libraries-file) and [Layout & hygiene](../configure.md#layout-hygiene).
+Put relative `file:` entries under `[tool.aws-glue-toolkit].dependencies`. See [Local libraries](../lifecycle/configure.md#local-libraries-file) and [Layout & hygiene](../lifecycle/configure.md#layout-hygiene).
 
 ## 2. Run `gtk build` with no install
 
@@ -34,4 +34,4 @@ Inspect both generated zip archives. Check `wheels/requirements.txt` inside `glu
 - Replace your packaging script with `gtk build` using [AWS CDK](cdk.md) or [Terraform](terraform.md).
 - Run `gtk test .` locally and in [GitHub Actions](github-actions.md) if your tests do not call live AWS services.
 - Run `gtk run .` for local `spark-submit` checks.
-- Keep your existing Docker command for integration tests that need live AWS credentials or custom mounts. See [Comparison & Scope](../comparison.md).
+- Keep your existing Docker command for integration tests that need live AWS credentials or custom mounts. See [Comparison & Scope](../reference/comparison.md).

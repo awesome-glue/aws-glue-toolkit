@@ -67,7 +67,7 @@ Use these S3 URIs in your Glue job:
 
 ## Native C or Rust sdists (`--mode container`)
 
-Do not run `gtk build --mode container` inside CDK Docker bundling. It requires Docker-in-Docker. See [Host vs container builds](../build-and-deploy.md#host-vs-container-builds) for `--mode host` wheel limits.
+Do not run `gtk build --mode container` inside CDK Docker bundling. It requires Docker-in-Docker. See [Host vs container builds](../lifecycle/build-and-deploy.md#host-vs-container-builds) for `--mode host` wheel limits.
 
 For native sdists without a compatible `manylinux` wheel:
 

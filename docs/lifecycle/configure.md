@@ -27,13 +27,13 @@ dependencies = [
 
 1. Prefix for both output zips (`orders-etl-0.2.0.*.zip`) and default `--JOB_NAME` during `gtk run`.
 2. Direct dependencies override Glue's constraints; matching wheels are omitted from `gluewheels.zip` during `gtk build`.
-3. Target AWS Glue 5.0+ runtime (see [Glue Runtimes](runtimes.md)).
+3. Target AWS Glue 5.0+ runtime (see [Glue Runtimes](../reference/runtimes.md)).
 4. Optional target Glue worker CPU architecture (`"x86_64"` or `"arm64"`); defaults to `"x86_64"` on Glue `5.0`, `5.1`, and `6.0`. Glue `6.0` supports both (`arm64` corresponds to `.GRAVITON` workers); Glue `5.0` and `5.1` support `"x86_64"` only.
 5. `gtk build` packs every `.py` file under `source` except `script` into `dependencies.zip`, and `gtk test` puts `source` on `PYTHONPATH`.
 6. Entry script path relative to `source` (nested paths like `"jobs/orders.py"` work too).
 7. Relative `file:` paths resolve from the job root and are copied into Docker without modifying host folders.
 
-See [`pyproject.toml` Schema](schema.md) for defaults, ignored tables, and validation rules.
+See [`pyproject.toml` Schema](../reference/schema.md) for defaults, ignored tables, and validation rules.
 
 ## Layout & hygiene
 
@@ -63,7 +63,7 @@ Put relative `file:` paths under `[tool.aws-glue-toolkit].dependencies` so PEP 6
 
 - Relative `file:...` paths resolve from the job root (not your shell's current folder); absolute `file://...` URLs resolve directly.
 - Use the full directory path for local subfolders (for example `file:../monorepo/packages/shared-utils`). Existing `file:` directory URLs with `pip`'s `#subdirectory=<relpath>` fragment are also supported; other fragment parameters stay intact.
-- Missing paths and invalid `#subdirectory=` values stop with exit code `78` (see [Troubleshooting](troubleshooting/exit-78.md#invalid-file-or-subdirectory-path)).
+- Missing paths and invalid `#subdirectory=` values stop with exit code `78` (see [Troubleshooting](../troubleshooting/exit-78.md#invalid-file-or-subdirectory-path)).
 - **Host vs. Docker:** `gtk build --mode host` rewrites `file:` paths to absolute `file://` URIs. Docker commands copy local files and folders as-is into an ephemeral workspace, without modifying host folders or excluding files. Symlinks are dereferenced, so targets outside the package folder are copied too. Broken or cyclic symlinks fail with exit code `78`. Hard links are preserved. Special entries (FIFOs, sockets, device nodes) are skipped (see [Container paths in logs](test-and-run.md#container-paths-in-logs)).
 
 ### Version constraints

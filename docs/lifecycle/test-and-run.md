@@ -1,6 +1,6 @@
 # Test & Run
 
-`gtk test` and `gtk run` execute inside the official AWS Glue Docker image matching your `glue-version` (Docker required). For full syntax, flags, and exit codes, see [CLI & Exit Codes](cli.md).
+`gtk test` and `gtk run` execute inside the official AWS Glue Docker image matching your `glue-version` (Docker required). For full syntax, flags, and exit codes, see [CLI & Exit Codes](../reference/cli.md).
 
 !!! note "No AWS credentials forwarded"
     `gtk` does not mount `~/.aws` or pass `AWS_*` environment variables into Docker. Keep unit tests and smoke runs free of live AWS calls.

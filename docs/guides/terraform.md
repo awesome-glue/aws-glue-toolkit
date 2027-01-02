@@ -34,7 +34,7 @@ output "glue_artifact_uris" {
 }
 ```
 
-Pass `script` to `script_location`, `dependencies` to `--extra-py-files`, and `gluewheels` to `--additional-python-modules`. See [Deploying to AWS Glue](../build-and-deploy.md#deploying-to-aws-glue).
+Pass `script` to `script_location`, `dependencies` to `--extra-py-files`, and `gluewheels` to `--additional-python-modules`. See [Deploying to AWS Glue](../lifecycle/build-and-deploy.md#deploying-to-aws-glue).
 
 ## Notes
 

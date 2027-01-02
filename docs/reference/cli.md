@@ -12,7 +12,7 @@ gtk test  [JOB-DIR] [--worker-arch x86_64|arm64] [pytest args...]
 
 ## `gtk build`
 
-Builds `{name}-{version}.dependencies.zip` and `{name}-{version}.gluewheels.zip` directly under `JOB-DIR`. See [Build & Deploy](build-and-deploy.md) for wheel checks and zip layouts.
+Builds `{name}-{version}.dependencies.zip` and `{name}-{version}.gluewheels.zip` directly under `JOB-DIR`. See [Build & Deploy](../lifecycle/build-and-deploy.md) for wheel checks and zip layouts.
 
 | Argument / Flag | Default | Description |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ Prints `Wrote <worker-arch> zip files to <abs-project-dir>.` (resolved path) on 
 
 ## `gtk run`
 
-Runs your entry script with `spark-submit` inside the matching AWS Glue Docker image. See [Test & Run](test-and-run.md) for the local workflow.
+Runs your entry script with `spark-submit` inside the matching AWS Glue Docker image. See [Test & Run](../lifecycle/test-and-run.md) for the local workflow.
 
 | Argument / Flag | Default | Description |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ Runs your entry script with `spark-submit` inside the matching AWS Glue Docker i
 
 ## `gtk test`
 
-Runs `python3 -m pytest` inside the matching AWS Glue Docker image. See [Test & Run](test-and-run.md) for `PYTHONPATH` and test targeting.
+Runs `python3 -m pytest` inside the matching AWS Glue Docker image. See [Test & Run](../lifecycle/test-and-run.md) for `PYTHONPATH` and test targeting.
 
 | Argument / Flag | Default | Description |
 | --- | --- | --- |

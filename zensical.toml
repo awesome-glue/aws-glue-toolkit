@@ -14,10 +14,10 @@ extra_css = [
 nav = [
   { "Overview" = "index.md" },
   { "Lifecycle" = [
-    { "Quickstart" = "quickstart.md" },
-    { "Configure" = "configure.md" },
-    { "Test & Run" = "test-and-run.md" },
-    { "Build & Deploy" = "build-and-deploy.md" },
+    { "Quickstart" = "lifecycle/quickstart.md" },
+    { "Configure" = "lifecycle/configure.md" },
+    { "Test & Run" = "lifecycle/test-and-run.md" },
+    { "Build & Deploy" = "lifecycle/build-and-deploy.md" },
   ] },
   { "Guides" = [
     { "Setup" = [
@@ -35,10 +35,10 @@ nav = [
     ] },
   ] },
   { "Reference" = [
-    { "pyproject.toml Schema" = "schema.md" },
-    { "CLI & Exit Codes" = "cli.md" },
-    { "Glue Runtimes" = "runtimes.md" },
-    { "Comparison & Scope" = "comparison.md" },
+    { "pyproject.toml Schema" = "reference/schema.md" },
+    { "CLI & Exit Codes" = "reference/cli.md" },
+    { "Glue Runtimes" = "reference/runtimes.md" },
+    { "Comparison & Scope" = "reference/comparison.md" },
   ] },
   { "Troubleshooting" = [
     { "Exit 65: Dependencies & pip" = "troubleshooting/exit-65.md" },

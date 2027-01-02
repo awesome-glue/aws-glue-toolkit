@@ -1,6 +1,6 @@
 # `pyproject.toml` Schema
 
-This page lists every field `gtk` reads from `pyproject.toml`. For an annotated example and dependency details, see [Configure](configure.md).
+This page lists every field `gtk` reads from `pyproject.toml`. For an annotated example and dependency details, see [Configure](../lifecycle/configure.md).
 
 ## `[project]`
 
@@ -54,4 +54,4 @@ See [CLI & Exit Codes](cli.md#exit-codes) for all exit codes.
 - `{name}-{version}.dependencies.zip`
 - `{name}-{version}.gluewheels.zip`
 
-See [Build & Deploy](build-and-deploy.md#output-archives) for what goes inside each file.
+See [Build & Deploy](../lifecycle/build-and-deploy.md#output-archives) for what goes inside each file.

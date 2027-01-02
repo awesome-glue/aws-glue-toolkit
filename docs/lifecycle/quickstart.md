@@ -29,7 +29,7 @@ Create a directory with a `pyproject.toml`, a `src/` folder for code, and a `tes
     tests = "tests"
     ```
 
-    1. Pick any bundled AWS Glue 5.0+ release from [Glue Runtimes](runtimes.md).
+    1. Pick any bundled AWS Glue 5.0+ release from [Glue Runtimes](../reference/runtimes.md).
 
 === "src/\_\_main\_\_.py"
 
@@ -102,4 +102,4 @@ gtk build . --mode container   # Writes both zip files next to pyproject.toml
 
 !!! note "When `pandas` is omitted above"
 
-    Any wheel matching Glue 6.0 (such as `pandas==2.3.3`, `numpy`, or `typing_extensions`) is omitted from `gluewheels.zip`. Direct dependencies are dropped from `constraints.txt`. So `"pandas>=2"` resolves the latest version on your index and is omitted only if it equals `2.3.3`. Pin `"pandas==2.3.3"` to guarantee omission, or `"pandas==2.2.3"` to bundle a different version (see [Glue Runtimes](runtimes.md)).
+    Any wheel matching Glue 6.0 (such as `pandas==2.3.3`, `numpy`, or `typing_extensions`) is omitted from `gluewheels.zip`. Direct dependencies are dropped from `constraints.txt`. So `"pandas>=2"` resolves the latest version on your index and is omitted only if it equals `2.3.3`. Pin `"pandas==2.3.3"` to guarantee omission, or `"pandas==2.2.3"` to bundle a different version (see [Glue Runtimes](../reference/runtimes.md)).

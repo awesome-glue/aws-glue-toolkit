@@ -2,7 +2,7 @@
 
 All PEP 503 private indexes use the same `gtk` setup. Only credential retrieval differs.
 
-`gtk` forwards host `pip.conf`, `PIP_*` environment variables, and `cert` or `client-cert` paths into Docker. See [Private PyPI](../configure.md#private-pypi) for the `pip.conf` format and the 8 stripped host-local keys.
+`gtk` forwards host `pip.conf`, `PIP_*` environment variables, and `cert` or `client-cert` paths into Docker. See [Private PyPI](../lifecycle/configure.md#private-pypi) for the `pip.conf` format and the 8 stripped host-local keys.
 
 !!! warning "No `~/.netrc` or OS keyring forwarding"
     `gtk` does not mount `~/.netrc` or call OS keyring helpers inside Docker. Pass credentials through `pip.conf` or `PIP_*` environment variables.
@@ -18,7 +18,7 @@ gtk test .
 gtk build . --mode container
 ```
 
-For an internal TLS CA, configure `cert` or `client-cert` in host `pip.conf`. See [Private PyPI](../configure.md#private-pypi). Missing or unreadable cert paths fail with exit code `65`.
+For an internal TLS CA, configure `cert` or `client-cert` in host `pip.conf`. See [Private PyPI](../lifecycle/configure.md#private-pypi). Missing or unreadable cert paths fail with exit code `65`.
 
 ## 2. Short-lived tokens: AWS CodeArtifact
 

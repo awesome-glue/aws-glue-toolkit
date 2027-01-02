@@ -1,6 +1,6 @@
 # Exit `65` — Dependencies & `pip`
 
-Dependency resolution, `pip.conf` parsing, wheel portability checks, or container package installs failed. For all exit codes, see [CLI & Exit Codes](../cli.md#exit-codes).
+Dependency resolution, `pip.conf` parsing, wheel portability checks, or container package installs failed. For all exit codes, see [CLI & Exit Codes](../reference/cli.md#exit-codes).
 
 ## Incompatible wheel platform tag
 
@@ -59,6 +59,6 @@ dependency installation failed in container
 
 **Why:** `gtk` could not read or parse your host pip configuration. Or a `cert` / `client-cert` path was missing, unreadable, invalid (such as a directory for `client-cert`), or failed to copy.
 
-**Fix:** Run `pip config debug` on your host to see which files and `PIP_CONFIG_FILE` values pip reads. Fix any syntax errors. Host-local keys like `cache-dir` are stripped automatically. `cert` and `client-cert` paths are copied into the container (see [Private PyPI](../configure.md#private-pypi)). Missing or unreadable cert paths also exit with code `65`.
+**Fix:** Run `pip config debug` on your host to see which files and `PIP_CONFIG_FILE` values pip reads. Fix any syntax errors. Host-local keys like `cache-dir` are stripped automatically. `cert` and `client-cert` paths are copied into the container (see [Private PyPI](../lifecycle/configure.md#private-pypi)). Missing or unreadable cert paths also exit with code `65`.
 
 Still stuck? Search or open an issue on [GitHub Issues](https://github.com/awesome-glue/aws-glue-toolkit/issues).
