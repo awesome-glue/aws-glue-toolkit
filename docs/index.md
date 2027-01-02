@@ -60,7 +60,7 @@ A typical Glue job lifecycle runs in five steps:
 1. **Configure:** Declare job settings and dependencies once in `pyproject.toml`.
 2. **Test:** Run `gtk test .` to execute `pytest` inside the Glue Docker image.
 3. **Run:** Run `gtk run .` to smoke-test your entry script with `spark-submit`.
-4. **Build:** Run `gtk build .` to create `.dependencies.zip` and `.gluewheels.zip`.
+4. **Build:** Run `gtk build .` to create `dependencies.zip` and `gluewheels.zip`.
 5. **Deploy:** Upload the entry script and both zips to S3, then attach them to your Glue job.
 
 *For a new job version, dependency change, or Glue version, update `pyproject.toml` and repeat from step 1.*

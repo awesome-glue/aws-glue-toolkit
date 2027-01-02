@@ -29,7 +29,7 @@ dependencies = [
 2. Direct dependencies override Glue's constraints; matching wheels are omitted from `gluewheels.zip` during `gtk build`.
 3. Target AWS Glue 5.0+ runtime (see [Glue Runtimes](runtimes.md)).
 4. Optional target Glue worker CPU architecture (`"x86_64"` or `"arm64"`); defaults to `"x86_64"` on Glue `5.0`, `5.1`, and `6.0`. Glue `6.0` supports both (`arm64` corresponds to `.GRAVITON` workers); Glue `5.0` and `5.1` support `"x86_64"` only.
-5. `gtk build` packs every `.py` file under `source` except `script` into `.dependencies.zip`, and `gtk test` puts `source` on `PYTHONPATH`.
+5. `gtk build` packs every `.py` file under `source` except `script` into `dependencies.zip`, and `gtk test` puts `source` on `PYTHONPATH`.
 6. Entry script path relative to `source` (nested paths like `"jobs/orders.py"` work too).
 7. Relative `file:` paths resolve from the job root and are copied into Docker without modifying host folders.
 

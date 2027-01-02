@@ -61,19 +61,19 @@ Create a directory with a `pyproject.toml`, a `src/` folder for code, and a `tes
 
 ## 2. Test, run, and build
 
-Run these commands inside `my-glue-job/`. Docker is needed for `test` and `run` (the matching Glue image downloads automatically on first use); default `build` runs without Docker.
+Run these commands inside `my-glue-job/`. Docker is needed for `test`, `run`, and `build --mode container` (the matching Glue image downloads automatically on first use). Default `gtk build .` (`--mode host`) needs no Docker for pure-Python packages or matching Linux hosts.
 
 ```bash
 cd my-glue-job
 
-gtk test .    # Runs pytest against tests/ inside Glue 6.0
-gtk run .     # Runs src/__main__.py with spark-submit inside Glue 6.0
-gtk build .   # Writes both zip files next to pyproject.toml
+gtk test .                     # Runs pytest against tests/ inside Glue 6.0
+gtk run .                      # Runs src/__main__.py with spark-submit inside Glue 6.0
+gtk build . --mode container   # Writes both zip files next to pyproject.toml
 ```
 
 ## 3. Inspect what `gtk build` produced
 
-`gtk build .` creates two archives ready to upload to S3:
+`gtk build . --mode container` creates two archives ready to upload to S3:
 
 <div class="grid cards" markdown>
 
